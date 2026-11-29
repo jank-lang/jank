@@ -838,15 +838,14 @@ namespace jank::jit
           resolved.emplace_back(result.unwrap(), true);
           continue;
         }
-
-        auto const &stat{ static_lib_name(lib.substr(1)) };
-        result = processor::find_lib(library_dirs, stat);
+#ifdef JANK_WINDOWS_LIKE
+        /* Static libs in Windows is either foo.lib ir libfoo.a */
+        auto const &stat_msvc{ msvc_static_lib_name(lib.substr(1)) };
+        result = processor::find_lib(library_dirs, stat_msvc);
         if(result.is_none())
         {
-#ifdef JANK_WINDOWS_LIKE
-          /* Static libs in Windows is either lib{}.a or {}.lib */
-          auto const &stat_msvc{ msvc_static_lib_name(lib.substr(1)) };
-          result = processor::find_lib(library_dirs, stat_msvc);
+          auto const &stat_mingw{ static_lib_name(lib.substr(1)) };
+          result = processor::find_lib(library_dirs, stat_mingw);
           if(result.is_none())
           {
             return err(util::format("Failed to find library '{}'.", lib.substr(1)));
@@ -855,10 +854,15 @@ namespace jank::jit
           {
             resolved.emplace_back(result.unwrap(), true);
           }
-#else
-          return err(util::format("Failed to find static library '{}'.", lib.substr(1)));
-#endif
         }
+#else
+        auto const &stat{ static_lib_name(lib.substr(1)) };
+        result = processor::find_lib(library_dirs, stat);
+        if(result.is_none())
+        {
+          return err(util::format("Failed to find static library '{}'.", lib.substr(1)));
+        }
+#endif
         else
         {
           if(!is_static_lib(result.unwrap()))
@@ -875,23 +879,23 @@ namespace jank::jit
        * Example: -lfoo */
       else
       {
-        auto const &shared{ shared_lib_name(lib) };
-        auto result{ processor::find_lib(library_dirs, shared) };
+#ifdef JANK_WINDOWS_LIKE
+        /* in Windows, finding library will search with MSVC naming convention first,
+          * then search with MinGW naming convention. the order is from trial and error */
+        auto const &shared_msvc{ msvc_shared_lib_name(lib) };
+        auto result{ processor::find_lib(library_dirs, shared_msvc) };
         if(result.is_none())
         {
-          auto const &stat{ static_lib_name(lib) };
-          result = processor::find_lib(library_dirs, stat);
+          auto const &shared_mingw{ shared_lib_name(lib) };
+          result = processor::find_lib(library_dirs, shared_mingw);
           if(result.is_none())
           {
-#ifdef JANK_WINDOWS_LIKE
-            /* in Windows, finding library will search with MinGW naming convention first,
-             * then search with MSVC naming convention */
-            auto const &shared_msvc{ msvc_shared_lib_name(lib) };
-            result = processor::find_lib(library_dirs, shared_msvc);
+            auto const &stat_msvc{ msvc_static_lib_name(lib) };
+            result = processor::find_lib(library_dirs, stat_msvc);
             if(result.is_none())
             {
-              auto const &stat_msvc{ msvc_static_lib_name(lib) };
-              result = processor::find_lib(library_dirs, stat_msvc);
+              auto const &stat_mingw{ static_lib_name(lib) };
+              result = processor::find_lib(library_dirs, stat_mingw);
               if(result.is_none())
               {
                 return err(util::format("Failed to find library '{}'.", lib));
@@ -905,9 +909,6 @@ namespace jank::jit
             {
               resolved.emplace_back(result.unwrap(), true);
             }
-#else
-            return err(util::format("Failed to find library '{}'.", lib));
-#endif
           }
           else
           {
@@ -918,6 +919,27 @@ namespace jank::jit
         {
           resolved.emplace_back(result.unwrap(), false);
         }
+#else
+        auto const &shared{ shared_lib_name(lib) };
+        auto result{ processor::find_lib(library_dirs, shared) };
+        if(result.is_none())
+        {
+          auto const &stat{ static_lib_name(lib) };
+          result = processor::find_lib(library_dirs, stat);
+          if(result.is_none())
+          {
+            return err(util::format("Failed to find library '{}'.", lib));
+          }
+          else
+          {
+            resolved.emplace_back(result.unwrap(), true);
+          }
+        }
+        else
+        {
+          resolved.emplace_back(result.unwrap(), false);
+        }
+#endif
       }
     }
 

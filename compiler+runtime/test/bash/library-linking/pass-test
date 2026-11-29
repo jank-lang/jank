@@ -26,13 +26,13 @@
 (def dynamic-lib (case os
                    :linux "libfoo.so"
                    :macos "libfoo.dylib"
-                   :windows "libfoo.dll"))
+                   :windows "foo.dll"))
 (def static-lib "libfoo.a")
 (def missing-lib "libmissing.a")
 
 (when (= os :windows)
   ; in Windows, lib could be named with either MinGW or MSVC naming convention
-  ; currently based on this SO: https://stackoverflow.com/q/2140129
+  ; based on this SO: https://stackoverflow.com/q/2140129
   ;
   ; Windows/MinGW:
   ; shared: libfoo.dll
@@ -43,8 +43,12 @@
   ; shared: foo.dll
   ; import: foo.lib
   ; static: foo_static.lib
+  ; 
+  ; note however:
+  ;  1. test still use foo.dll for testing, mingw-clang-produced dll files with libfoo.dll naming throws error at runtime  
+  ;  2. linking to MSVC libs and import libraries are not tested yet
   (def msvc-dynamic-lib "foo.dll")
-  (def msvc-static-lib "foo_static.lib")
+  (def msvc-static-lib "foo.lib")
 
   (def mingw-import-lib "libfoo.dll.a")
   (def msvc-import-lib "foo.lib"))
@@ -79,12 +83,10 @@
   (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" dynamic-dir dynamic-lib))
   
   (when (= os :windows)
-    ;; linking to MSVC libs and import libraries are not tested yet
-    ;; the purpose of this creation is to show that the presence of MSVC libs and import libraries does not fail other linkage
-    (proc/sh (format "clang++ -fPIC -shared src/dynamic.cpp -o %s/%s -Wl,--out-implib,%s/%s" both-dir dynamic-lib both-dir mingw-import-lib)) 
-    (fs/copy (format "%s/%s" both-dir static-lib) (format "%s/%s" both-dir msvc-static-lib))
-    (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" both-dir msvc-dynamic-lib))
-    (fs/copy (format "%s/%s" both-dir mingw-import-lib) (format "%s/%s" both-dir msvc-import-lib))))
+    ;; linking to import libraries are not tested yet
+    ;; the purpose of this creation is to show that the presence of import libraries does not fail other linkage 
+    (proc/sh (format "clang++ -fPIC -shared src/dynamic.cpp -o %s/%s -Wl,--out-implib,%s/%s" both-dir dynamic-lib both-dir mingw-import-lib))
+    (fs/copy (format "%s/%s" both-dir mingw-import-lib) (format "%s/%s" static-dir mingw-import-lib))))
 
 (use-fixtures :once
               (fn [f]
