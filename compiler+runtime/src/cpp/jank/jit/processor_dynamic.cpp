@@ -762,7 +762,11 @@ namespace jank::jit
       return none;
     }
 
+#ifdef JANK_WINDOWS_LIKE
+    if(lib.starts_with("./") || lib.starts_with(".\\"))
+#else
     if(lib.starts_with("./"))
+#endif
     {
       if(std::filesystem::is_regular_file(lib.c_str()))
       {
