@@ -27,14 +27,27 @@
                    :linux "libfoo.so"
                    :macos "libfoo.dylib"
                    :windows "libfoo.dll"))
-(def static-lib (case os
-                   :linux "libfoo.a"
-                   :macos "libfoo.a"
-                   :windows "libfoo.lib"))
-(def missing-lib (case os
-                   :linux "libmissing.a"
-                   :macos "libmissing.a"
-                   :windows "libmissing.lib"))
+(def static-lib "libfoo.a")
+(def missing-lib "libmissing.a")
+
+(when (= os :windows)
+  ; in Windows, lib could be named with either MinGW or MSVC naming convention
+  ; currently based on this SO: https://stackoverflow.com/q/2140129
+  ;
+  ; Windows/MinGW:
+  ; shared: libfoo.dll
+  ; import: libfoo.dll.a
+  ; static: libfoo.a
+  ;
+  ; Windows/MSVC:
+  ; shared: foo.dll
+  ; import: foo.lib
+  ; static: foo_static.lib
+  (def msvc-dynamic-lib "foo.dll")
+  (def msvc-static-lib "foo_static.lib")
+
+  (def mingw-import-lib "libfoo.dll.a")
+  (def msvc-import-lib "foo.lib"))
 
 (defn jank [link-dir lib]
   (let [command (str "jank "
@@ -63,7 +76,15 @@
   (fs/create-dirs static-dir)
   (fs/copy (format "%s/%s" both-dir static-lib) (format "%s/%s" static-dir static-lib))
   (fs/create-dirs dynamic-dir)
-  (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" dynamic-dir dynamic-lib)))
+  (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" dynamic-dir dynamic-lib))
+  
+  (when (= os :windows)
+    ;; linking to MSVC libs and import libraries are not tested yet
+    ;; the purpose of this creation is to show that the presence of MSVC libs and import libraries does not fail other linkage
+    (proc/sh (format "clang++ -fPIC -shared src/dynamic.cpp -o %s/%s -Wl,--out-implib,%s/%s" both-dir dynamic-lib both-dir mingw-import-lib)) 
+    (fs/copy (format "%s/%s" both-dir static-lib) (format "%s/%s" both-dir msvc-static-lib))
+    (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" both-dir msvc-dynamic-lib))
+    (fs/copy (format "%s/%s" both-dir mingw-import-lib) (format "%s/%s" both-dir msvc-import-lib))))
 
 (use-fixtures :once
               (fn [f]
@@ -145,8 +166,7 @@
     (is-failure? both-dir "missing")))
 
 (defn -main []
-  (when (and (empty? (System/getenv "JANK_SKIP_AOT_CHECK"))
-             (not (fs/windows?)))
+  (when (empty? (System/getenv "JANK_SKIP_AOT_CHECK"))
     (System/exit
      (if (t/successful? (t/run-tests this-nsym))
        0
