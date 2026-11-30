@@ -59,25 +59,37 @@ namespace jank::jit
   }
 #elif defined(JANK_WINDOWS_LIKE)
   {
-    return util::format("{}.dll", lib);
+    return util::format("lib{}.dll", lib);
   }
 #endif
 
   static jtl::immutable_string static_lib_name(jtl::immutable_string const &lib)
-#if defined(JANK_WINDOWS_LIKE)
-  {
-    return util::format("lib{}.lib", lib);
-  }
-#else
   {
     return util::format("lib{}.a", lib);
+  }
+
+#if defined(JANK_WINDOWS_LIKE)
+  static jtl::immutable_string msvc_shared_lib_name(jtl::immutable_string const &lib)
+  {
+    return util::format("{}.dll", lib);
+  }
+
+  static jtl::immutable_string msvc_static_lib_name(jtl::immutable_string const &lib)
+  {
+    return util::format("{}.lib", lib);
   }
 #endif
 
   static bool is_static_lib(jtl::immutable_string const &lib)
+#if defined(JANK_WINDOWS_LIKE)
+  {
+    return lib.ends_with(".a") || lib.ends_with(".lib");
+  }
+#else
   {
     return lib.ends_with(".a");
   }
+#endif
 
   [[maybe_unused]]
   static void
@@ -750,7 +762,11 @@ namespace jank::jit
       return none;
     }
 
+#ifdef JANK_WINDOWS_LIKE
+    if(lib.starts_with("./") || lib.starts_with(".\\"))
+#else
     if(lib.starts_with("./"))
+#endif
     {
       if(std::filesystem::is_regular_file(lib.c_str()))
       {
@@ -822,13 +838,31 @@ namespace jank::jit
           resolved.emplace_back(result.unwrap(), true);
           continue;
         }
-
+#ifdef JANK_WINDOWS_LIKE
+        /* Static libs in Windows is either foo.lib or libfoo.a. */
+        auto const &stat_msvc{ msvc_static_lib_name(lib.substr(1)) };
+        result = processor::find_lib(library_dirs, stat_msvc);
+        if(result.is_none())
+        {
+          auto const &stat_mingw{ static_lib_name(lib.substr(1)) };
+          result = processor::find_lib(library_dirs, stat_mingw);
+          if(result.is_none())
+          {
+            return err(util::format("Failed to find library '{}'.", lib.substr(1)));
+          }
+          else
+          {
+            resolved.emplace_back(result.unwrap(), true);
+          }
+        }
+#else
         auto const &stat{ static_lib_name(lib.substr(1)) };
         result = processor::find_lib(library_dirs, stat);
         if(result.is_none())
         {
           return err(util::format("Failed to find static library '{}'.", lib.substr(1)));
         }
+#endif
         else
         {
           if(!is_static_lib(result.unwrap()))
@@ -845,6 +879,47 @@ namespace jank::jit
        * Example: -lfoo */
       else
       {
+#ifdef JANK_WINDOWS_LIKE
+        /* On Windows, finding a library will search with the MSVC naming convention first,
+         * then search with the MinGW naming convention. */
+        auto const &shared_msvc{ msvc_shared_lib_name(lib) };
+        auto result{ processor::find_lib(library_dirs, shared_msvc) };
+        if(result.is_none())
+        {
+          auto const &shared_mingw{ shared_lib_name(lib) };
+          result = processor::find_lib(library_dirs, shared_mingw);
+          if(result.is_none())
+          {
+            auto const &stat_msvc{ msvc_static_lib_name(lib) };
+            result = processor::find_lib(library_dirs, stat_msvc);
+            if(result.is_none())
+            {
+              auto const &stat_mingw{ static_lib_name(lib) };
+              result = processor::find_lib(library_dirs, stat_mingw);
+              if(result.is_none())
+              {
+                return err(util::format("Failed to find library '{}'.", lib));
+              }
+              else
+              {
+                resolved.emplace_back(result.unwrap(), true);
+              }
+            }
+            else
+            {
+              resolved.emplace_back(result.unwrap(), true);
+            }
+          }
+          else
+          {
+            resolved.emplace_back(result.unwrap(), true);
+          }
+        }
+        else
+        {
+          resolved.emplace_back(result.unwrap(), false);
+        }
+#else
         auto const &shared{ shared_lib_name(lib) };
         auto result{ processor::find_lib(library_dirs, shared) };
         if(result.is_none())
@@ -864,6 +939,7 @@ namespace jank::jit
         {
           resolved.emplace_back(result.unwrap(), false);
         }
+#endif
       }
     }
 
