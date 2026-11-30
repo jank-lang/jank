@@ -45,9 +45,25 @@ option(jank_unity_build "Optimize translation unit compilation for the number of
 option(jank_debug_gc "Enable GC debug assertions" OFF)
 option(jank_profile_gc "Enable GC profiling (via massif or heaptrack)" OFF)
 option(jank_force_phase_2 "Force the linking of core libs into the jank binary" OFF)
-option(jank_cross_compile "Whether or not we are cross-compiling the static runtime" OFF)
-option(jank_emulated_tls "Use -femulated-tls (not supported on some platforms like musl)" ON)
+# iOS doesn't allow jank's JIT, so only the static runtime can be built there.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(jank_runtime_only_default ON)
+else()
+  set(jank_runtime_only_default OFF)
+endif()
+option(jank_runtime_only "Build only libjank-static-runtime.a without the jank compiler" ${jank_runtime_only_default})
+set(default_jank_emulated_tls ON)
+# femulated-tls not supported on some platforms like musl and not needed if we are building runtime only
+if(jank_runtime_only)
+  set(default_jank_emulated_tls OFF)
+endif()
+option(jank_emulated_tls "Use -femulated-tls" ${default_jank_emulated_tls})
 set(jank_host_compiler "" CACHE FILEPATH "When cross-compiling, use this as the native compiler")
+if(jank_runtime_only)
+  set(jank_build_compiler OFF)
+else()
+  set(jank_build_compiler ON)
+endif()
 set(jank_sanitize "none" CACHE STRING "The type of Clang sanitization to use (or none)")
 set(jank_resource_dir
   "../lib/jank/${CMAKE_PROJECT_VERSION}"
@@ -67,24 +83,7 @@ set(jank_core_lib_optimization "-O0")
 
 set(jank_cxx_standard cxx_std_20)
 
-# We need different flags for linking whole libraries on different OSes.
-# We need to be mindful to wrap each library with ${jank_link_whole_start} and ${jank_link_whole_end}.
-# For example:
-#   ${jank_link_whole_start} jank_common_lib ${jank_link_whole_end}
-#   ${jank_link_whole_start} nanobench_lib ${jank_link_whole_end}
-#
-if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-  set(jank_link_whole_start "-Wl,--whole-archive")
-  set(jank_link_whole_end "-Wl,--no-whole-archive")
-elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin")
-  set(jank_link_whole_start "-Wl,-force_load")
-  set(jank_link_whole_end "")
-elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Windows")
-  set(jank_link_whole_start "-Wl,--whole-archive")
-  set(jank_link_whole_end "-Wl,--no-whole-archive")
-else()
-  message(FATAL_ERROR "Unsupported OS: " ${CMAKE_SYSTEM_NAME})
-endif()
+include(cmake/platform.cmake)
 
 set(
   jank_aot_compiler_flags
@@ -153,8 +152,9 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
   set(jank_core_lib_optimization "-O3")
 endif()
 
-if(jank_cross_compile AND NOT jank_host_compiler)
-  message(FATAL_ERROR "Must specify a jank_host_compiler when cross-compiling the static runtime.")
+if(jank_runtime_only AND NOT jank_host_compiler)
+  message(FATAL_ERROR "A runtime-only build needs jank_host_compiler (a jank to generate core libraries)."
+                      "Set -Djank_host_compiler to a jank built for this machine.")
 endif()
 
 # Enabling phase 2 builds means that we will compile all of our core jank
@@ -166,9 +166,9 @@ endif()
 # files and then JIT load them on startup. This provides faster iteration, but
 # at the cost of a slower startup time.
 #
-# For cross-compiling, force phase 2 build because the whole point is to end up
+# For runtime only builds, force phase 2 build because the whole point is to end up
 # with a full runtime built.
-if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" OR jank_force_phase_2 OR jank_cross_compile)
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" OR jank_force_phase_2 OR jank_runtime_only)
   set(jank_enable_phase_2 ON)
 else()
   set(jank_enable_phase_2 OFF)
@@ -239,6 +239,14 @@ if(jank_enable_phase_2)
   )
 endif()
 
+if(jank_runtime_only)
+  # The core libraries are compiled into libjank-phase-2.a, which
+  # ar-merge already collects, so they must not be listed again by
+  # path
+  set(jank_clojure_core_binary_output "")
+  set(jank_nrepl_server_outputs_str "")
+endif()
+
 if(jank_test)
   list(APPEND jank_common_compiler_flags -DJANK_TEST)
 endif()
@@ -254,23 +262,25 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS on)
 set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
 
 # ---- Clang/LLVM ----
-include(cmake/llvm.cmake)
+if(jank_build_compiler)
+  include(cmake/llvm.cmake)
 
-if(
-  NOT jank_cross_compile
-  AND (
-    NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-    OR
-    NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL CLANG_PACKAGE_VERSION
+  if(
+    NOT jank_runtime_only
+    AND (
+      NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+      OR
+      NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL CLANG_PACKAGE_VERSION
+    )
   )
-)
-  message(
-    FATAL_ERROR
-    "Found Clang ${CLANG_PACKAGE_VERSION} to embed in jank, "
-    "but trying to use ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} to compile it. "
-    "Please ensure you're using the same Clang to compile jank as you are embedding in jank. "
-    "Follow the build.md documentation."
-  )
+    message(
+      FATAL_ERROR
+      "Found Clang ${CLANG_PACKAGE_VERSION} to embed in jank, "
+      "but trying to use ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} to compile it. "
+      "Please ensure you're using the same Clang to compile jank as you are embedding in jank. "
+      "Follow the build.md documentation."
+    )
+  endif()
 endif()
 
 # This is needed on macOS to ensure we end up using the correct C++ stdlib.
@@ -287,7 +297,9 @@ endfunction()
 # Also, on macOS, we need to link to LLVM's custom libunwind, instead of the system's.
 # Otherwise, we're unable to catch exceptions thrown across JIT compiled frames.
 list(APPEND jank_linker_flags -L${llvm_dir}/lib -L${llvm_dir}/lib/c++ -L${llvm_dir}/lib/unwind)
-list(APPEND jank_common_compiler_flags ${LLVM_DEFINITIONS_LIST})
+if(jank_build_compiler)
+  list(APPEND jank_common_compiler_flags ${LLVM_DEFINITIONS_LIST})
+endif()
 # ---- Clang/LLVM ----
 
 # ---- Clang JIT environment ----
@@ -477,34 +489,42 @@ set(jank_standalone_dynamic_lib_deps
 # called jank which points at jank-phase-1. This makes iteration a little faster, at the
 # cost of jank's startup being a little slower, since it's loading the core libs via their
 # object files, rather than having them baked in.
-add_custom_command(
-  DEPENDS ${jank_standalone_dynamic_lib_deps}
-  OUTPUT ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a
-  COMMAND_EXPAND_LISTS
-  VERBATIM
-  COMMAND "${CMAKE_BINARY_DIR}/ar-merge${EXT_AR}" merge-phase-1
-)
-add_custom_target(
-  jank_standalone_dynamic_lib_phase_1
-  ALL
-  DEPENDS ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a
-)
+if(jank_build_compiler)
+  add_custom_command(
+    DEPENDS ${jank_standalone_dynamic_lib_deps}
+    OUTPUT ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a
+    COMMAND_EXPAND_LISTS
+    VERBATIM
+    COMMAND "${CMAKE_BINARY_DIR}/ar-merge${EXT_AR}" merge-phase-1
+  )
+  add_custom_target(
+    jank_standalone_dynamic_lib_phase_1
+    ALL
+    DEPENDS ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a
+  )
+
+  add_custom_command(
+    DEPENDS ${jank_standalone_dynamic_lib_deps} jank_exe_phase_2
+    OUTPUT ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime.a
+    COMMAND_EXPAND_LISTS
+    VERBATIM
+    COMMAND "${CMAKE_BINARY_DIR}/ar-merge${EXT_AR}" merge-phase-2-dynamic
+  )
+  add_custom_target(
+    jank_standalone_dynamic_lib_phase_2
+    ALL
+    DEPENDS ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime.a
+  )
+endif()
+
+if(jank_runtime_only)
+  set(jank_core_libs_target "")
+else()
+  set(jank_core_libs_target jank_exe_phase_2)
+endif()
 
 add_custom_command(
-  DEPENDS ${jank_standalone_dynamic_lib_deps} jank_exe_phase_2
-  OUTPUT ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime.a
-  COMMAND_EXPAND_LISTS
-  VERBATIM
-  COMMAND "${CMAKE_BINARY_DIR}/ar-merge${EXT_AR}" merge-phase-2-dynamic
-)
-add_custom_target(
-  jank_standalone_dynamic_lib_phase_2
-  ALL
-  DEPENDS ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime.a
-)
-
-add_custom_command(
-  DEPENDS ${jank_standalone_static_lib_deps} jank_exe_phase_2
+  DEPENDS ${jank_standalone_static_lib_deps} ${jank_core_libs_target}
   OUTPUT ${CMAKE_BINARY_DIR}/libjank-static-runtime.a
   COMMAND_EXPAND_LISTS
   VERBATIM
@@ -523,10 +543,12 @@ set(BUILD_SHARED_LIBS OFF)
 include(FetchContent)
 include(cmake/dependency/bdwgc.cmake)
 include(cmake/dependency/cpptrace.cmake)
-include(cmake/dependency/cppinterop.cmake)
 include(cmake/dependency/boost-multiprecision.cmake)
 include(cmake/dependency/folly.cmake)
-include(cmake/dependency/isocline.cmake)
+if(jank_build_compiler)
+  include(cmake/dependency/cppinterop.cmake)
+  include(cmake/dependency/isocline.cmake)
+endif()
 
 if(jank_test)
   include(cmake/dependency/doctest.cmake)
@@ -748,31 +770,33 @@ set_target_properties(jank_common_lib PROPERTIES ENABLE_EXPORTS 1)
 target_precompile_headers(jank_common_lib PRIVATE "${PROJECT_SOURCE_DIR}/include/cpp/jank/prelude.hpp")
 # ---- libjank-common.a ----
 
-# ---- libjank-dynamic.a ----
-add_library(
-  jank_dynamic_lib STATIC
-  src/cpp/jank/error/report_dynamic.cpp
-  src/cpp/jank/c_api_dynamic.cpp
-  src/cpp/jank/util/sha256.cpp
-  src/cpp/jank/util/environment_dynamic.cpp
-  src/cpp/jank/runtime/module/loader_dynamic.cpp
-  src/cpp/jank/runtime/context_dynamic.cpp
-  src/cpp/jank/runtime/ns_dynamic.cpp
-  src/cpp/jank/jit/object_dynamic.cpp
-  src/cpp/jank/jit/parse_ld_script.cpp
-  src/cpp/jank/jit/processor_dynamic.cpp
-  src/cpp/jank/codegen/api_dynamic.cpp
-  src/cpp/jank/environment/check_health.cpp
-)
-set_target_properties(jank_dynamic_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
-target_precompile_headers(jank_dynamic_lib REUSE_FROM jank_common_lib)
-set_property(TARGET jank_dynamic_lib PROPERTY OUTPUT_NAME jank-dynamic)
-target_compile_features(jank_dynamic_lib PUBLIC ${jank_cxx_standard})
-target_compile_options(jank_dynamic_lib PUBLIC "$<TARGET_PROPERTY:jank_common_lib,COMPILE_OPTIONS>")
-target_include_directories(jank_dynamic_lib SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
-target_link_options(jank_dynamic_lib PRIVATE ${jank_linker_flags})
-set_target_properties(jank_dynamic_lib PROPERTIES ENABLE_EXPORTS 1)
-# ---- libjank-dynamic.a ----
+if(jank_build_compiler)
+  # ---- libjank-dynamic.a ----
+  add_library(
+    jank_dynamic_lib STATIC
+    src/cpp/jank/error/report_dynamic.cpp
+    src/cpp/jank/c_api_dynamic.cpp
+    src/cpp/jank/util/sha256.cpp
+    src/cpp/jank/util/environment_dynamic.cpp
+    src/cpp/jank/runtime/module/loader_dynamic.cpp
+    src/cpp/jank/runtime/context_dynamic.cpp
+    src/cpp/jank/runtime/ns_dynamic.cpp
+    src/cpp/jank/jit/object_dynamic.cpp
+    src/cpp/jank/jit/parse_ld_script.cpp
+    src/cpp/jank/jit/processor_dynamic.cpp
+    src/cpp/jank/codegen/api_dynamic.cpp
+    src/cpp/jank/environment/check_health.cpp
+  )
+  set_target_properties(jank_dynamic_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
+  target_precompile_headers(jank_dynamic_lib REUSE_FROM jank_common_lib)
+  set_property(TARGET jank_dynamic_lib PROPERTY OUTPUT_NAME jank-dynamic)
+  target_compile_features(jank_dynamic_lib PUBLIC ${jank_cxx_standard})
+  target_compile_options(jank_dynamic_lib PUBLIC "$<TARGET_PROPERTY:jank_common_lib,COMPILE_OPTIONS>")
+  target_include_directories(jank_dynamic_lib SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
+  target_link_options(jank_dynamic_lib PRIVATE ${jank_linker_flags})
+  set_target_properties(jank_dynamic_lib PROPERTIES ENABLE_EXPORTS 1)
+  # ---- libjank-dynamic.a ----
+endif()
 
 # ---- libjank-phase-2.a ----
 add_library(
@@ -812,146 +836,149 @@ target_link_options(jank_static_lib PRIVATE ${jank_linker_flags})
 set_target_properties(jank_static_lib PROPERTIES ENABLE_EXPORTS 0)
 # ---- libjank-static.a ----
 
-# ---- libjank-compiler.a ----
-add_library(
-  jank_compiler_lib STATIC
-  src/cpp/jank/ui/highlight.cpp
-  src/cpp/jank/util/clang_format.cpp
-  src/cpp/jank/util/clang.cpp
-  src/cpp/jank/analyze/processor.cpp
-  src/cpp/jank/analyze/expression.cpp
-  src/cpp/jank/analyze/expr/vector.cpp
-  src/cpp/jank/analyze/expr/recursion_reference.cpp
-  src/cpp/jank/analyze/expr/map.cpp
-  src/cpp/jank/analyze/expr/do.cpp
-  src/cpp/jank/analyze/expr/var_deref.cpp
-  src/cpp/jank/analyze/expr/recur.cpp
-  src/cpp/jank/analyze/expr/named_recursion.cpp
-  src/cpp/jank/analyze/expr/local_reference.cpp
-  src/cpp/jank/analyze/expr/def.cpp
-  src/cpp/jank/analyze/expr/let.cpp
-  src/cpp/jank/analyze/expr/letfn.cpp
-  src/cpp/jank/analyze/expr/throw.cpp
-  src/cpp/jank/analyze/expr/if.cpp
-  src/cpp/jank/analyze/expr/list.cpp
-  src/cpp/jank/analyze/expr/primitive_literal.cpp
-  src/cpp/jank/analyze/expr/call.cpp
-  src/cpp/jank/analyze/expr/set.cpp
-  src/cpp/jank/analyze/expr/var_ref.cpp
-  src/cpp/jank/analyze/expr/function.cpp
-  src/cpp/jank/analyze/expr/try.cpp
-  src/cpp/jank/analyze/expr/case.cpp
-  src/cpp/jank/analyze/expr/cpp_raw.cpp
-  src/cpp/jank/analyze/expr/cpp_type.cpp
-  src/cpp/jank/analyze/expr/cpp_value.cpp
-  src/cpp/jank/analyze/expr/cpp_literal.cpp
-  src/cpp/jank/analyze/expr/cpp_conversion.cpp
-  src/cpp/jank/analyze/expr/cpp_unsafe_cast.cpp
-  src/cpp/jank/analyze/expr/cpp_call.cpp
-  src/cpp/jank/analyze/expr/cpp_constructor_call.cpp
-  src/cpp/jank/analyze/expr/cpp_member_call.cpp
-  src/cpp/jank/analyze/expr/cpp_member_access.cpp
-  src/cpp/jank/analyze/expr/cpp_builtin_operator_call.cpp
-  src/cpp/jank/analyze/expr/cpp_box.cpp
-  src/cpp/jank/analyze/expr/cpp_unbox.cpp
-  src/cpp/jank/analyze/expr/cpp_new.cpp
-  src/cpp/jank/analyze/expr/cpp_delete.cpp
-  src/cpp/jank/analyze/local_frame.cpp
-  src/cpp/jank/analyze/step/force_boxed.cpp
-  src/cpp/jank/analyze/cpp_util.cpp
-  src/cpp/jank/analyze/cppinterop.cpp
-  src/cpp/jank/analyze/pass/walk.cpp
-  src/cpp/jank/analyze/pass/optimize.cpp
-  src/cpp/jank/analyze/pass/strip_source_meta.cpp
-  src/cpp/jank/ir/processor.cpp
-  src/cpp/jank/ir/instruction.cpp
-  src/cpp/jank/ir/builder.cpp
-  src/cpp/jank/ir/print.cpp
-  src/cpp/jank/ir/dominance.cpp
-  src/cpp/jank/ir/rewrite.cpp
-  src/cpp/jank/ir/util.cpp
-  src/cpp/jank/ir/walk.cpp
-  src/cpp/jank/ir/opt/hoist_scoped_values.cpp
-  src/cpp/jank/ir/opt/hoist_literals.cpp
-  src/cpp/jank/ir/opt/hoist_var_derefs.cpp
-  src/cpp/jank/ir/opt/remove_nops.cpp
-  src/cpp/jank/evaluate.cpp
-  src/cpp/jank/codegen/cpp_processor.cpp
-  src/cpp/jank/codegen/optimize.cpp
-  src/cpp/jank/aot/processor.cpp
+if(jank_build_compiler)
+  # ---- libjank-compiler.a ----
+  add_library(
+    jank_compiler_lib STATIC
+    src/cpp/jank/ui/highlight.cpp
+    src/cpp/jank/util/clang_format.cpp
+    src/cpp/jank/util/clang.cpp
+    src/cpp/jank/analyze/processor.cpp
+    src/cpp/jank/analyze/expression.cpp
+    src/cpp/jank/analyze/expr/vector.cpp
+    src/cpp/jank/analyze/expr/recursion_reference.cpp
+    src/cpp/jank/analyze/expr/map.cpp
+    src/cpp/jank/analyze/expr/do.cpp
+    src/cpp/jank/analyze/expr/var_deref.cpp
+    src/cpp/jank/analyze/expr/recur.cpp
+    src/cpp/jank/analyze/expr/named_recursion.cpp
+    src/cpp/jank/analyze/expr/local_reference.cpp
+    src/cpp/jank/analyze/expr/def.cpp
+    src/cpp/jank/analyze/expr/let.cpp
+    src/cpp/jank/analyze/expr/letfn.cpp
+    src/cpp/jank/analyze/expr/throw.cpp
+    src/cpp/jank/analyze/expr/if.cpp
+    src/cpp/jank/analyze/expr/list.cpp
+    src/cpp/jank/analyze/expr/primitive_literal.cpp
+    src/cpp/jank/analyze/expr/call.cpp
+    src/cpp/jank/analyze/expr/set.cpp
+    src/cpp/jank/analyze/expr/var_ref.cpp
+    src/cpp/jank/analyze/expr/function.cpp
+    src/cpp/jank/analyze/expr/try.cpp
+    src/cpp/jank/analyze/expr/case.cpp
+    src/cpp/jank/analyze/expr/cpp_raw.cpp
+    src/cpp/jank/analyze/expr/cpp_type.cpp
+    src/cpp/jank/analyze/expr/cpp_value.cpp
+    src/cpp/jank/analyze/expr/cpp_literal.cpp
+    src/cpp/jank/analyze/expr/cpp_conversion.cpp
+    src/cpp/jank/analyze/expr/cpp_unsafe_cast.cpp
+    src/cpp/jank/analyze/expr/cpp_call.cpp
+    src/cpp/jank/analyze/expr/cpp_constructor_call.cpp
+    src/cpp/jank/analyze/expr/cpp_member_call.cpp
+    src/cpp/jank/analyze/expr/cpp_member_access.cpp
+    src/cpp/jank/analyze/expr/cpp_builtin_operator_call.cpp
+    src/cpp/jank/analyze/expr/cpp_box.cpp
+    src/cpp/jank/analyze/expr/cpp_unbox.cpp
+    src/cpp/jank/analyze/expr/cpp_new.cpp
+    src/cpp/jank/analyze/expr/cpp_delete.cpp
+    src/cpp/jank/analyze/local_frame.cpp
+    src/cpp/jank/analyze/step/force_boxed.cpp
+    src/cpp/jank/analyze/cpp_util.cpp
+    src/cpp/jank/analyze/cppinterop.cpp
+    src/cpp/jank/analyze/pass/walk.cpp
+    src/cpp/jank/analyze/pass/optimize.cpp
+    src/cpp/jank/analyze/pass/strip_source_meta.cpp
+    src/cpp/jank/ir/processor.cpp
+    src/cpp/jank/ir/instruction.cpp
+    src/cpp/jank/ir/builder.cpp
+    src/cpp/jank/ir/print.cpp
+    src/cpp/jank/ir/dominance.cpp
+    src/cpp/jank/ir/rewrite.cpp
+    src/cpp/jank/ir/util.cpp
+    src/cpp/jank/ir/walk.cpp
+    src/cpp/jank/ir/opt/hoist_scoped_values.cpp
+    src/cpp/jank/ir/opt/hoist_literals.cpp
+    src/cpp/jank/ir/opt/hoist_var_derefs.cpp
+    src/cpp/jank/ir/opt/remove_nops.cpp
+    src/cpp/jank/evaluate.cpp
+    src/cpp/jank/codegen/cpp_processor.cpp
+    src/cpp/jank/codegen/optimize.cpp
+    src/cpp/jank/aot/processor.cpp
 
-  src/cpp/jank/compiler_native.cpp
-  src/cpp/jank/nrepl/server.cpp
-)
-set_target_properties(jank_compiler_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
-target_precompile_headers(jank_compiler_lib REUSE_FROM jank_common_lib)
-set_property(TARGET jank_compiler_lib PROPERTY OUTPUT_NAME jank-compiler)
-target_compile_features(jank_compiler_lib PUBLIC ${jank_cxx_standard})
-target_compile_options(jank_compiler_lib PUBLIC "$<TARGET_PROPERTY:jank_common_lib,COMPILE_OPTIONS>")
-target_include_directories(jank_compiler_lib SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
-target_link_libraries(
-  jank_compiler_lib PRIVATE
-  clangCppInterOp
-)
-target_link_options(jank_compiler_lib PRIVATE ${jank_linker_flags})
-set_target_properties(jank_compiler_lib PROPERTIES ENABLE_EXPORTS 1)
-# ---- libjank-compiler.a ----
+    src/cpp/jank/compiler_native.cpp
+    src/cpp/jank/nrepl/server.cpp
+  )
+  set_target_properties(jank_compiler_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
+  target_precompile_headers(jank_compiler_lib REUSE_FROM jank_common_lib)
+  set_property(TARGET jank_compiler_lib PROPERTY OUTPUT_NAME jank-compiler)
+  target_compile_features(jank_compiler_lib PUBLIC ${jank_cxx_standard})
+  target_compile_options(jank_compiler_lib PUBLIC "$<TARGET_PROPERTY:jank_common_lib,COMPILE_OPTIONS>")
+  target_include_directories(jank_compiler_lib SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
+  target_link_libraries(
+    jank_compiler_lib PRIVATE
+    clangCppInterOp
+  )
+  target_link_options(jank_compiler_lib PRIVATE ${jank_linker_flags})
+  set_target_properties(jank_compiler_lib PROPERTIES ENABLE_EXPORTS 1)
+  # ---- libjank-compiler.a ----
+endif()
 
-# ---- jank phase 1 executable ----
-add_executable(
-  jank_exe_phase_1
-  src/cpp/main.cpp
-  src/cpp/jank/terminal_repl_client.cpp
-)
-add_executable(jank::exe ALIAS jank_exe_phase_1)
-set_property(TARGET jank_exe_phase_1 PROPERTY OUTPUT_NAME jank-phase-1)
-jank_hook_llvm(jank_exe_phase_1)
+if(jank_build_compiler)
+  # ---- jank phase 1 executable ----
+  add_executable(
+    jank_exe_phase_1
+    src/cpp/main.cpp
+    src/cpp/jank/terminal_repl_client.cpp
+  )
+  add_executable(jank::exe ALIAS jank_exe_phase_1)
+  set_property(TARGET jank_exe_phase_1 PROPERTY OUTPUT_NAME jank-phase-1)
+  jank_hook_llvm(jank_exe_phase_1)
 
-add_dependencies(jank_exe_phase_1 jank_standalone_dynamic_lib_phase_1)
-set_target_properties(jank_exe_phase_1 PROPERTIES ENABLE_EXPORTS 1)
+  add_dependencies(jank_exe_phase_1 jank_standalone_dynamic_lib_phase_1)
+  set_target_properties(jank_exe_phase_1 PROPERTIES ENABLE_EXPORTS 1)
 
-target_compile_features(jank_exe_phase_1 PRIVATE ${jank_cxx_standard})
-target_compile_options(jank_exe_phase_1
-  PUBLIC
-  ${jank_common_compiler_flags} ${jank_aot_compiler_flags}
-)
-target_include_directories(jank_exe_phase_1 SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
-target_link_directories(jank_exe_phase_1 PRIVATE "$<TARGET_PROPERTY:jank_common_lib,LINK_DIRECTORIES>")
-target_link_options(jank_exe_phase_1 PRIVATE ${jank_linker_flags} -L ${CMAKE_BINARY_DIR})
+  target_compile_features(jank_exe_phase_1 PRIVATE ${jank_cxx_standard})
+  target_compile_options(jank_exe_phase_1
+    PUBLIC
+    ${jank_common_compiler_flags} ${jank_aot_compiler_flags}
+  )
+  target_include_directories(jank_exe_phase_1 SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
+  target_link_directories(jank_exe_phase_1 PRIVATE "$<TARGET_PROPERTY:jank_common_lib,LINK_DIRECTORIES>")
+  target_link_options(jank_exe_phase_1 PRIVATE ${jank_linker_flags} -L ${CMAKE_BINARY_DIR})
 
-target_link_libraries(
-  jank_exe_phase_1 PUBLIC
-  ${jank_link_whole_start} ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a ${jank_link_whole_end}
-  LLVM clang-cpp
-  isocline
-  ZLIB::ZLIB
-)
-
-if(WIN32)
   target_link_libraries(
     jank_exe_phase_1 PUBLIC
-    ${jank_link_whole_start} libclang_rt.builtins-x86_64.a ${jank_link_whole_end}
-    # Required at least for mkstemp.
-    ${jank_link_whole_start} libmingwex.a ${jank_link_whole_end}
-
-    pthread
-    zstd
+    ${jank_link_whole_start} ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a ${jank_link_whole_end}
+    LLVM clang-cpp
+    isocline
+    ZLIB::ZLIB
   )
+
+  if(WIN32)
+    target_link_libraries(
+      jank_exe_phase_1 PUBLIC
+      ${jank_link_whole_start} libclang_rt.builtins-x86_64.a ${jank_link_whole_end}
+      # Required at least for mkstemp.
+      ${jank_link_whole_start} libmingwex.a ${jank_link_whole_end}
+
+      pthread
+      zstd
+    )
+  endif()
+  # ---- jank phase 1 executable ----
 endif()
-# ---- jank phase 1 executable ----
 
 # ---- jank phase 2 executable ----
 if(jank_enable_phase_2)
-  if(jank_cross_compile)
-    # Insert a dummy phase-2 target in order to trigger compilation of the
-    # core-libs cpp/object files. Other CMake targets depend on these byproducts
-    # implicitly.
-    add_library(
-      jank_exe_phase_2
-      ${jank_clojure_core_output}
-      ${jank_nrepl_server_outputs}
-    )
-    set_property(TARGET jank_exe_phase_2 PROPERTY OUTPUT_NAME jank-phase-2-dummy)
+  # Our generated code is not as precisely written as hand-written C++, so we ignore various
+  # warnings and skip linting.
+  set_source_files_properties(${jank_clojure_core_output} ${jank_nrepl_server_outputs} PROPERTIES COMPILE_FLAGS "-w -Wno-c++11-narrowing")
+  set_source_files_properties(${jank_clojure_core_output} ${jank_nrepl_server_outputs} PROPERTIES SKIP_LINTING ON)
+  if(jank_runtime_only)
+    # There is no jank executable to compile the generated core libraries into,
+    # so compile them into libjank-phase-2.a, which ar-merge puts in libjank-static-runtime.a
+    target_sources(jank_lib_phase_2 PRIVATE ${jank_clojure_core_output} ${jank_nrepl_server_outputs})
+    add_dependencies(jank_lib_phase_2 jank_core_libraries)
   else()
     add_executable(
       jank_exe_phase_2
@@ -963,29 +990,24 @@ if(jank_enable_phase_2)
     jank_hook_llvm(jank_exe_phase_2)
 
     add_executable(jank::exe ALIAS jank_exe_phase_2)
+
+    # Symbol exporting for JIT.
+    set_target_properties(jank_exe_phase_2 PROPERTIES ENABLE_EXPORTS 1)
+
+    target_compile_features(jank_exe_phase_2 PRIVATE ${jank_cxx_standard})
+    target_compile_options(jank_exe_phase_2 PUBLIC "$<TARGET_PROPERTY:jank_exe_phase_1,COMPILE_OPTIONS>" -DJANK_PHASE_2)
+    target_include_directories(jank_exe_phase_2 SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,INCLUDE_DIRECTORIES>")
+    target_link_directories(jank_exe_phase_2 PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_DIRECTORIES>")
+    target_link_options(jank_exe_phase_2 PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_OPTIONS>")
+
+    target_link_libraries(
+      jank_exe_phase_2 PUBLIC
+      "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_LIBRARIES>"
+      jank_lib_phase_2
+    )
+
+    add_dependencies(jank_exe_phase_2 jank_core_libraries)
   endif()
-
-  # Our generated code is not as precisely written as hand-written C++, so we ignore various
-  # warnings and skip linting.
-  set_source_files_properties(${jank_clojure_core_output} ${jank_nrepl_server_outputs} PROPERTIES COMPILE_FLAGS "-w -Wno-c++11-narrowing")
-  set_source_files_properties(${jank_clojure_core_output} ${jank_nrepl_server_outputs} PROPERTIES SKIP_LINTING ON)
-
-  # Symbol exporting for JIT.
-  set_target_properties(jank_exe_phase_2 PROPERTIES ENABLE_EXPORTS 1)
-
-  target_compile_features(jank_exe_phase_2 PRIVATE ${jank_cxx_standard})
-  target_compile_options(jank_exe_phase_2 PUBLIC "$<TARGET_PROPERTY:jank_exe_phase_1,COMPILE_OPTIONS>" -DJANK_PHASE_2)
-  target_include_directories(jank_exe_phase_2 SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,INCLUDE_DIRECTORIES>")
-  target_link_directories(jank_exe_phase_2 PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_DIRECTORIES>")
-  target_link_options(jank_exe_phase_2 PRIVATE "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_OPTIONS>")
-
-  target_link_libraries(
-    jank_exe_phase_2 PUBLIC
-    "$<TARGET_PROPERTY:jank_exe_phase_1,LINK_LIBRARIES>"
-    jank_lib_phase_2
-  )
-
-  add_dependencies(jank_exe_phase_2 jank_core_libraries)
 else()
   add_custom_command(
     DEPENDS ${CMAKE_BINARY_DIR}/jank-phase-1${CMAKE_EXECUTABLE_SUFFIX} ${jank_clojure_core_output} ${jank_nrepl_server_outputs} ${jank_incremental_pch_flag}
@@ -1082,55 +1104,58 @@ if(jank_test)
 endif()
 # ---- Tests ----
 
-# ---- Incremental PCH ----
-# Once we boot up jank, the first thing we do is load a PCH so that the JIT environment
-# can know all of the types and functions within the jank runtime. This PCH is our
-# "incremental" PCH, named that way since it uses Clang's -fincremental-extensions flag.
+if(jank_build_compiler)
+  # ---- Incremental PCH ----
+  # Once we boot up jank, the first thing we do is load a PCH so that the JIT environment
+  # can know all of the types and functions within the jank runtime. This PCH is our
+  # "incremental" PCH, named that way since it uses Clang's -fincremental-extensions flag.
 
-# Build a string of all of our AOT compilation flags so we can share them with our incremental PCH.
-set(jank_incremental_pch_flag ${CMAKE_BINARY_DIR}/incremental.pch)
+  # Build a string of all of our AOT compilation flags so we can share them with our incremental PCH.
+  set(jank_incremental_pch_flag ${CMAKE_BINARY_DIR}/incremental.pch)
 
-# On macOS, we need the SDK root in order to properly compile anything.
-# Generally, this is set in the SDKROOT variable, but it users may forget
-# to do this. If it's not present, we'll make a best effort to fill in a value.
-# Otherwise, users will see lots of include errors and, in particular, this guy:
-# > We don't know how to get the definition of mbstate_t on your platform.
-if(APPLE AND NOT DEFINED ENV{SDKROOT})
-  execute_process(
-    COMMAND /usr/bin/xcrun --show-sdk-path
-    OUTPUT_VARIABLE jank_xcrun_sysroot
-    ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
+  # On macOS, we need the SDK root in order to properly compile anything.
+  # Generally, this is set in the SDKROOT variable, but it users may forget
+  # to do this. If it's not present, we'll make a best effort to fill in a value.
+  # Otherwise, users will see lots of include errors and, in particular, this guy:
+  # > We don't know how to get the definition of mbstate_t on your platform.
+  if(APPLE AND NOT DEFINED ENV{SDKROOT})
+    execute_process(
+      COMMAND /usr/bin/xcrun --show-sdk-path
+      OUTPUT_VARIABLE jank_xcrun_sysroot
+      ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    set(jank_additional_pch_flags -isysroot ${jank_xcrun_sysroot})
+  endif()
+
+  separate_arguments(jank_incremental_pch_cxx_flags UNIX_COMMAND ${CMAKE_CXX_FLAGS})
+  list(REMOVE_ITEM jank_incremental_pch_cxx_flags -fPIC)
+  add_custom_command(
+    DEPENDS ${CMAKE_BINARY_DIR}/jank-phase-1${CMAKE_EXECUTABLE_SUFFIX}
+    OUTPUT ${jank_incremental_pch_flag}
+    COMMAND_EXPAND_LISTS
+    VERBATIM
+    COMMAND ${CMAKE_CXX_COMPILER}
+            #${jank_incremental_pch_cxx_flags}
+            ${jank_common_compiler_flags} ${jank_jit_compiler_flags} ${jank_lib_includes}
+            ${jank_additional_pch_flags}
+            -Xclang -fincremental-extensions
+            -Xclang -emit-pch
+            -Xclang -fmodules-embed-all-files
+            -fno-modules-validate-system-headers
+            -fpch-instantiate-templates
+            -x c++-header
+            -w
+            -c ${PROJECT_SOURCE_DIR}/include/cpp/jank/prelude.hpp
+            -o ${jank_incremental_pch_flag}
   )
-  set(jank_additional_pch_flags -isysroot ${jank_xcrun_sysroot})
+  add_custom_target(
+    jank_incremental_pch
+    ALL
+    DEPENDS ${jank_incremental_pch_flag}
+  )
 endif()
-
-separate_arguments(jank_incremental_pch_cxx_flags UNIX_COMMAND ${CMAKE_CXX_FLAGS})
-list(REMOVE_ITEM jank_incremental_pch_cxx_flags -fPIC)
-add_custom_command(
-  DEPENDS ${CMAKE_BINARY_DIR}/jank-phase-1${CMAKE_EXECUTABLE_SUFFIX}
-  OUTPUT ${jank_incremental_pch_flag}
-  COMMAND_EXPAND_LISTS
-  VERBATIM
-  COMMAND ${CMAKE_CXX_COMPILER}
-          #${jank_incremental_pch_cxx_flags}
-          ${jank_common_compiler_flags} ${jank_jit_compiler_flags} ${jank_lib_includes}
-          ${jank_additional_pch_flags}
-          -Xclang -fincremental-extensions
-          -Xclang -emit-pch
-          -Xclang -fmodules-embed-all-files
-          -fno-modules-validate-system-headers
-          -fpch-instantiate-templates
-          -x c++-header
-          -w
-          -c ${PROJECT_SOURCE_DIR}/include/cpp/jank/prelude.hpp
-          -o ${jank_incremental_pch_flag}
-)
-add_custom_target(
-  jank_incremental_pch
-  ALL
-  DEPENDS ${jank_incremental_pch_flag}
-)
 # ---- Incremental PCH ----
+
 
 # ---- Compiled Clojure libraries ----
 # We do a bit of a dance here, to have a custom command generate a file
@@ -1145,7 +1170,7 @@ set(jank_core_libraries_flag "${CMAKE_BINARY_DIR}/classes/core-libraries")
 
 # For cross-compiling, we use the host compiler to build the jank core
 # objects. For native compiling, we use the phase-1 that we just built.
-if(jank_cross_compile)
+if(jank_host_compiler)
   set(jank_core_libs_compiler ${jank_host_compiler})
   set(jank_core_libs_deps ${jank_core_libs_compiler} ${jank_clojure_core_sources} ${jank_other_core_sources})
 else()
@@ -1180,7 +1205,7 @@ include(cmake/target_json.cmake)
 # ---- Compilation target ----
 
 # ---- Install rules ----
-if(NOT CMAKE_SKIP_INSTALL_RULES AND jank_enable_phase_2 AND NOT jank_cross_compile)
+if(NOT CMAKE_SKIP_INSTALL_RULES AND jank_enable_phase_2 AND NOT jank_runtime_only)
   include(cmake/install.cmake)
 endif()
 # ---- Install rules ----

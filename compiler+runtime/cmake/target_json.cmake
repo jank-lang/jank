@@ -1,8 +1,3 @@
-execute_process(
-  COMMAND "${CMAKE_CXX_COMPILER}" -print-target-triple
-  OUTPUT_VARIABLE target_triple
-  OUTPUT_STRIP_TRAILING_WHITESPACE)
-
 set(jank_lib_linker_flags_list "")
 
 get_target_property(jank_lib_link_dirs_prop jank_common_lib LINK_DIRECTORIES)
@@ -29,7 +24,7 @@ file(
   OUTPUT "${CMAKE_BINARY_DIR}/target_config.json"
   CONTENT
     "{
-  \"triple\": \"${target_triple}\",
+  \"triple\": \"${jank_target_triple}\",
   \"clang_bin\": \"${CMAKE_CXX_COMPILER}\",
   \"jit_flags\": \"${jank_jit_compile_flags_str}\",
   \"aot_flags\": \"${jank_lib_linker_flags_str}\"

@@ -117,6 +117,31 @@ cd compiler+runtime
 ./bin/watch ./bin/test
 ```
 
+### iOS simulator
+
+iOS does not allow JIT compilation, so the jank compiler and repl cannot run on device. Instead you can build jank's static runtime `libjank-static-runtime.a` which you link into an iOS app together with your AOT compiled jank code. That will give you clojure.core and the rest of the runtime but no compiler and no Clang/LLVM.
+
+The core libraries are compiled by a jank built on a host Mac, so first do a normal build as described above. Then configure a second build directory for the simulator, pointing `jank_host_compiler` at the jank you just built.
+
+```bash
+cd compiler+runtime
+cmake -S . -B build-iossim -GNinja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=iOS \
+  -DCMAKE_OSX_SYSROOT=iphonesimulator \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=27.2 \
+  -DCMAKE_C_COMPILER=$(xcrun -f clang) \
+  -DCMAKE_CXX_COMPILER=$(xcrun -f clang++) \
+  -Djank_host_compiler=$PWD/build/jank-phase-1 \
+  -DCMAKE_FIND_ROOT_PATH=/opt/homebrew
+ninja -C build-iossim
+```
+
+A few notes
+* `CMAKE_SYSTEM_NAME=iOS` will automatically set `jank_runtime_only`.
+* If `CMAKE_OSX_DEPLOYMENT_TARGET` is not set it will fallback to the SDK version.
+* `CMAKE_FIND_ROOT_PATH` helps CMake find Homebrew's Boost headers.
+
 # Run jank
 To run jank's repl do
 ```bash
