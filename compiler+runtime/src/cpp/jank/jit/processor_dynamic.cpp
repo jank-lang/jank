@@ -839,7 +839,7 @@ namespace jank::jit
           continue;
         }
 #ifdef JANK_WINDOWS_LIKE
-        /* Static libs in Windows is either foo.lib ir libfoo.a */
+        /* Static libs in Windows is either foo.lib or libfoo.a. */
         auto const &stat_msvc{ msvc_static_lib_name(lib.substr(1)) };
         result = processor::find_lib(library_dirs, stat_msvc);
         if(result.is_none())
@@ -880,8 +880,8 @@ namespace jank::jit
       else
       {
 #ifdef JANK_WINDOWS_LIKE
-        /* in Windows, finding library will search with MSVC naming convention first,
-          * then search with MinGW naming convention. the order is from trial and error */
+        /* On Windows, finding a library will search with the MSVC naming convention first,
+         * then search with the MinGW naming convention. */
         auto const &shared_msvc{ msvc_shared_lib_name(lib) };
         auto result{ processor::find_lib(library_dirs, shared_msvc) };
         if(result.is_none())
