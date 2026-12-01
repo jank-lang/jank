@@ -522,6 +522,7 @@ add_library(
   src/cpp/jtl/utf8.cpp
   src/cpp/jtl/terminal.cpp
   src/cpp/jank/c_api.cpp
+  src/cpp/jank/c_api_error.cpp
   src/cpp/jank/hash.cpp
   src/cpp/jank/util/cli.cpp
   src/cpp/jank/util/environment.cpp
@@ -635,6 +636,7 @@ add_library(
   src/cpp/clojure/string_native.cpp
   src/cpp/clojure/data/json_native.cpp
 )
+set_source_files_properties(include/cpp/jank/c_api.h PROPERTIES SKIP_LINTING ON)
 set_target_properties(jank_common_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
 
 set_property(TARGET jank_common_lib PROPERTY OUTPUT_NAME jank)
@@ -984,6 +986,7 @@ if(jank_test)
     test/cpp/jtl/string_builder.cpp
     test/cpp/jank/util/fmt.cpp
     test/cpp/jank/util/path.cpp
+    test/cpp/jank/c_api/error.cpp
     test/cpp/jank/util/sha256.cpp
     test/cpp/jank/read/lex.cpp
     test/cpp/jank/read/parse.cpp

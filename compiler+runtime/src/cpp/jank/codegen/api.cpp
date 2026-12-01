@@ -2,6 +2,13 @@
 
 #include <jank/codegen/api.hpp>
 #include <jank/runtime/context.hpp>
+#include <jank/runtime/core.hpp>
+#include <jank/runtime/core/meta.hpp>
+#include <jank/runtime/core/call.hpp>
+#include <jank/runtime/obj/opaque_box.hpp>
+#include <jank/error/runtime.hpp>
+#include <jank/util/cli.hpp>
+#include <jank/util/fmt.hpp>
 #include <jank/runtime/obj/transient_hash_map.hpp>
 #include <jank/runtime/obj/transient_array_map.hpp>
 #include <jank/runtime/obj/persistent_array_map.hpp>
@@ -446,4 +453,84 @@ jank::runtime::obj::jit_variadic_closure_ref
 _jank_vclosure(jank::runtime::callable_arity_flags const flags, void * const ctx)
 {
   return jank::runtime::make_box<jank::runtime::obj::jit_variadic_closure>(flags, ctx);
+}
+
+namespace
+{
+  void *unbox(char const * const type,
+              jank::runtime::object_ref const box,
+              jank::runtime::object_ref const source)
+  {
+    using namespace jank;
+    using namespace jank::runtime;
+
+    auto const op_box{ try_object<obj::opaque_box>(box) };
+    if(!op_box->canonical_type.empty() && op_box->canonical_type != type)
+    {
+      throw error::runtime_invalid_unbox(
+        util::format("This opaque box holds a `{}`, but it was unboxed as a `{}`.",
+                     op_box->canonical_type,
+                     type),
+        meta_source(source),
+        object_source(op_box));
+    }
+
+    return op_box->data;
+  }
+}
+
+void *_jank_unbox_with_source(char const * const type,
+                              jank::runtime::object_ref const box,
+                              jank::runtime::object_ref const source)
+{
+  return unbox(type, box, source);
+}
+
+void *_jank_unbox_with_source(char const * const type,
+                              jank::runtime::object_ref const box,
+                              char const * const source)
+{
+  /* The source is only read when we're about to report a failure. */
+  auto const op_box{ jank::runtime::try_object<jank::runtime::obj::opaque_box>(box) };
+  if(op_box->canonical_type.empty() || op_box->canonical_type == type)
+  {
+    return op_box->data;
+  }
+  return unbox(type, box, jank::runtime::__rt_ctx->read_string(source));
+}
+
+jank::runtime::object_ref _jank_ns_intern(char const * const ns)
+{
+  return jank::runtime::__rt_ctx->intern_ns(ns);
+}
+
+void _jank_ns_set_symbol_counter(char const * const ns, jank::u64 const count)
+{
+  jank::runtime::__rt_ctx->intern_ns(ns)->symbol_counter.store(count);
+}
+
+void _jank_module_register(char const * const module, void (* const fn)())
+{
+  jank::runtime::__rt_ctx->module_loader.add_load_fn(module, fn);
+}
+
+int _jank_run_main(char const * const module, int const argc, char const * const * const argv)
+{
+  using namespace jank;
+  using namespace jank::runtime;
+
+  __rt_ctx->intern_ns("clojure.core");
+  auto const apply{ __rt_ctx->intern_var("clojure.core", "apply").expect_ok() };
+
+  obj::transient_vector args;
+  for(auto const &arg : util::cli::parse_into_vector(argc, argv))
+  {
+    args.conj_in_place(make_box(arg));
+  }
+
+  __rt_ctx->intern_ns(module);
+  auto const fn{ __rt_ctx->intern_var(module, "-main").expect_ok() };
+
+  deref(apply).call(deref(fn), args.to_persistent());
+  return 0;
 }

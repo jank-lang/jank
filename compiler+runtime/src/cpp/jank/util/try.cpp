@@ -144,7 +144,8 @@ namespace jank::util
     return resolved;
   }
 
-  static void print_exception(jtl::immutable_string const &message)
+  static void
+  print_exception(jtl::immutable_string const &message, cpptrace::stacktrace const &trace)
   {
     static native_set<jtl::immutable_string> const core_libs{
       "clojure_core",
@@ -181,8 +182,6 @@ namespace jank::util
       return false;
     } };
 
-    auto const &trace{ cpptrace::from_current_exception() };
-
     read::source source{ read::source::unknown() };
     for(auto const &frame : trace.frames)
     {
@@ -208,14 +207,24 @@ namespace jank::util
 
   void print_exception(std::exception const &e)
   {
-    print_exception(e.what());
+    print_exception(e, cpptrace::from_current_exception());
+  }
+
+  void print_exception(std::exception const &e, cpptrace::stacktrace const &trace)
+  {
+    print_exception(e.what(), trace);
   }
 
   void print_exception(runtime::object_ref const e)
   {
+    print_exception(e, cpptrace::from_current_exception());
+  }
+
+  void print_exception(runtime::object_ref const e, cpptrace::stacktrace const &trace)
+  {
     if(e.get_type() == runtime::object_type::persistent_string)
     {
-      print_exception(e.to_string());
+      print_exception(e.to_string(), trace);
     }
     else if(e.get_type() == runtime::object_type::exception_info)
     {
@@ -226,7 +235,7 @@ namespace jank::util
     }
     else
     {
-      print_exception(e.to_code_string());
+      print_exception(e.to_code_string(), trace);
     }
   }
 
@@ -259,8 +268,14 @@ namespace jank::util
 
   void print_current_exception()
   {
+    print_current_exception(cpptrace::from_current_exception());
+  }
+
+  void print_current_exception(cpptrace::stacktrace const &trace)
+  {
     print_exception(
       "A native exception was thrown with a type that jank was not prepared to catch, so its "
-      "message can't be shown. You can inspect the stack trace for more information.");
+      "message can't be shown. You can inspect the stack trace for more information.",
+      trace);
   }
 }

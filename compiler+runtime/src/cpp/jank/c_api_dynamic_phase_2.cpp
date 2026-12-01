@@ -1,4 +1,5 @@
 #include <jank/c_api.h>
+#include <jank/c_api/util.hpp>
 #include <jank/util/try.hpp>
 #include <jank/runtime/context.hpp>
 #include <jank/aot/resource.hpp>
@@ -8,6 +9,9 @@
 
 #include <jank/compiler_native.hpp>
 #include <clojure/string_native.hpp>
+
+using jank::c_api::guard;
+using jank::c_api::guard_void;
 
 extern "C"
 {
@@ -31,36 +35,42 @@ extern "C"
 
   void jank_init_core_libs()
   {
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.core", &jank_load_clojure_core);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.string", &jank_load_clojure_string);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.walk", &jank_load_clojure_walk);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.core",
-                                                       &jank_load_jank_nrepl_server_core);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.inspect",
-                                                       &jank_load_jank_nrepl_server_inspect);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler",
-                                                       &jank_load_jank_nrepl_server_handler);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.bencode",
-                                                       &jank_load_jank_nrepl_server_bencode);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.capture",
-                                                       &jank_load_jank_nrepl_server_capture);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.util",
-                                                       &jank_load_jank_nrepl_server_util);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.eval",
-                                                       &jank_load_jank_nrepl_server_eval);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler.close",
-                                                       &jank_load_jank_nrepl_server_handler_close);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler.clone",
-                                                       &jank_load_jank_nrepl_server_handler_clone);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn(
-      "jank.nrepl.server.handler.describe",
-      &jank_load_jank_nrepl_server_handler_describe);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn(
-      "jank.nrepl.server.handler.completions",
-      &jank_load_jank_nrepl_server_handler_completions);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler.eval",
-                                                       &jank_load_jank_nrepl_server_handler_eval);
-    jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler.lookup",
-                                                       &jank_load_jank_nrepl_server_handler_lookup);
+    guard_void([&]() {
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.core", &jank_load_clojure_core);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.string",
+                                                         &jank_load_clojure_string);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("clojure.walk", &jank_load_clojure_walk);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.core",
+                                                         &jank_load_jank_nrepl_server_core);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.inspect",
+                                                         &jank_load_jank_nrepl_server_inspect);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler",
+                                                         &jank_load_jank_nrepl_server_handler);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.bencode",
+                                                         &jank_load_jank_nrepl_server_bencode);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.capture",
+                                                         &jank_load_jank_nrepl_server_capture);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.util",
+                                                         &jank_load_jank_nrepl_server_util);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.eval",
+                                                         &jank_load_jank_nrepl_server_eval);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn(
+        "jank.nrepl.server.handler.close",
+        &jank_load_jank_nrepl_server_handler_close);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn(
+        "jank.nrepl.server.handler.clone",
+        &jank_load_jank_nrepl_server_handler_clone);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn(
+        "jank.nrepl.server.handler.describe",
+        &jank_load_jank_nrepl_server_handler_describe);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn(
+        "jank.nrepl.server.handler.completions",
+        &jank_load_jank_nrepl_server_handler_completions);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn("jank.nrepl.server.handler.eval",
+                                                         &jank_load_jank_nrepl_server_handler_eval);
+      jank::runtime::__rt_ctx->module_loader.add_load_fn(
+        "jank.nrepl.server.handler.lookup",
+        &jank_load_jank_nrepl_server_handler_lookup);
+    });
   }
 }

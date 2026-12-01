@@ -1853,7 +1853,7 @@ namespace jank::codegen
     util::format_to(
       b.body_buffer,
       "auto {}{ "
-      "static_cast<{}>(jank_unbox_with_source(\"{}\", {}.erase().raw(), {}.erase().raw())) };\n",
+      "static_cast<{}>(_jank_unbox_with_source(\"{}\", {}.erase(), {}.erase())) };\n",
       inst->name,
       type_name,
       type_name,
@@ -2004,7 +2004,7 @@ namespace jank::codegen
         util::format_to(
           b.body_buffer,
           "auto {}{ "
-          "static_cast<{}>(jank_unbox_with_source_c(\"{}\", {}.erase().raw(), \"{}\")) };\n",
+          "static_cast<{}>(_jank_unbox_with_source(\"{}\", {}.erase(), \"{}\")) };\n",
           munged,
           type_name,
           type_name,
@@ -2097,7 +2097,7 @@ namespace jank::codegen
 
       /* First thing we do when loading this module is to intern our ns. Everything else will
        * build on that. */
-      util::format_to(b.footer_buffer, "jank_ns_intern_c(\"{}\");", mod.name);
+      util::format_to(b.footer_buffer, "_jank_ns_intern(\"{}\");", mod.name);
 
       /* This dance is performed to keep symbol names unique across all the modules.
        * Considering LLVM JIT symbols to be global, we need to define them with
@@ -2107,12 +2107,12 @@ namespace jank::codegen
        * and will increase it every time we define a new symbol. When we JIT reload
        * the same namespace again, we will define new symbols.
        *
-       * This IR codegen for calling `jank_ns_set_symbol_counter`, is to set the counter
+       * This IR codegen for calling `_jank_ns_set_symbol_counter`, is to set the counter
        * on an initial load.
        */
       auto const current_ns{ __rt_ctx->current_ns() };
       util::format_to(b.footer_buffer,
-                      "jank_ns_set_symbol_counter(\"{}\", {});\n",
+                      "_jank_ns_set_symbol_counter(\"{}\", {});\n",
                       current_ns->name->get_name(),
                       current_ns->symbol_counter.load());
 

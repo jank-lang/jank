@@ -5,67 +5,95 @@ extern "C"
 {
 #endif
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
+  /***** TYPES *****
+   *
+   * jank uses opaque handles for object refs. They may not be valid pointers, since
+   * jank uses NaN boxing. This means you should never dereference them directly or
+   * try to cast them to another pointer type.
+   *
+   * Aside from that, jank uses fixed size numerics and you're expected to lean into this. */
   typedef void *jank_object_ref;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef char jank_bool;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef signed char jank_i8;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef unsigned char jank_u8;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef short jank_i16;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef unsigned short jank_u16;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef int jank_i32;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef unsigned int jank_u32;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef long long jank_i64;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef unsigned long long jank_u64;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef float jank_f32;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef double jank_f64;
 
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef unsigned long long jank_uptr;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef jank_uptr jank_usize;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef jank_u32 jank_uhash;
-  /* NOLINTNEXTLINE(modernize-use-using) */
   typedef jank_u8 jank_arity_flags;
+
+  /***** ERROR HANDLING *****
+   *
+   * Functions which can fail never let a C++ exception escape. Instead, they record a
+   * thread-local error and return a failure value.
+   *
+   * - NULL for functions returning a pointer or object ref
+   * - Zero for numbers and booleans
+   * - Nothing for void functions
+   *
+   * When the failure value is also a valid result, such as with numbers, check
+   * `jank_error_occurred` to know if a new error occurred. A successful call does not clear
+   * an existing error, so you check often. Call `jank_error_clear` before an operation
+   * if you intend to check `jank_error_occurred` after it. A failing call replaces any
+   * earlier error, losing track of it.
+   *
+   * Errors are opaque. You can only report them to see what's inside. Errors can come from a
+   * jank compiler error, a thrown jank object, a C++ std::exception, or anything else which
+   * was thrown. Use `jank_error_report` to print it. */
+  typedef struct jank_error jank_error;
+
+  /* Returns whether an error has occurred since the last clear. */
+  jank_bool jank_error_occurred();
+  /* Returns a borrowed pointer to the current thread-local error. The pointer is valid until the
+   * next failing C API call on this thread, or until the next call to
+   * `jank_error_clear` or `jank_error_take`. Returns NULL if there's no error. */
+  jank_error const *jank_error_borrow();
+  /* Returns an owned pointer to the current error, clearing the error slot at the same time.
+   * This error must be freed with `jank_error_free`. Returns NULL if there's no error. */
+  jank_error *jank_error_take();
+  /* Clears any current error for the current thread. */
+  void jank_error_clear();
+  /* Frees the provided error. If the error is NULL, nothing happens. */
+  void jank_error_free(jank_error *e);
+  /* Prints the error, including any source snippet or stack trace, to stderr. This doesn't
+   * clear or free the error. If the error is NULL, nothing happens. */
+  void jank_error_report(jank_error const *e);
+
+  /***** EVALUATION *****/
+  jank_object_ref jank_read_string(jank_object_ref s);
+  jank_object_ref jank_read_string_c(char const * const s);
 
   jank_object_ref jank_eval(jank_object_ref o);
   jank_object_ref jank_eval_file(jank_object_ref path);
   jank_object_ref jank_eval_file_c(char const * const path);
-  jank_object_ref jank_read_string(jank_object_ref s);
-  jank_object_ref jank_read_string_c(char const * const s);
 
+  /***** MODULES *****/
   void jank_require_c(char const * const ns);
 
   jank_object_ref jank_ns_intern(jank_object_ref sym);
   jank_object_ref jank_ns_intern_c(char const * const sym);
-  void jank_ns_set_symbol_counter(char const * const ns, jank_u64 const count);
 
+  /***** VARS *****/
   jank_object_ref jank_var_intern(jank_object_ref ns, jank_object_ref name);
   jank_object_ref jank_var_intern_c(char const * const ns, char const * const name);
   jank_object_ref jank_var_bind_root(jank_object_ref var, jank_object_ref val);
   jank_object_ref jank_var_set_dynamic(jank_object_ref var, jank_object_ref dynamic);
 
-  jank_object_ref jank_keyword_intern(jank_object_ref ns, jank_object_ref name);
-
-  jank_object_ref jank_deref(jank_object_ref o);
-
+  /***** FUNCTION CALLS *****/
   jank_object_ref jank_call0(jank_object_ref f);
   jank_object_ref jank_call1(jank_object_ref f, jank_object_ref a1);
   jank_object_ref jank_call2(jank_object_ref f, jank_object_ref a1, jank_object_ref a2);
@@ -140,6 +168,7 @@ extern "C"
                               jank_object_ref a10,
                               jank_object_ref rest);
 
+  jank_object_ref jank_keyword_intern(jank_object_ref ns, jank_object_ref name);
   jank_object_ref jank_const_nil();
   jank_object_ref jank_const_true();
   jank_object_ref jank_const_false();
@@ -330,6 +359,8 @@ extern "C"
   jank_object_ref jank_second(jank_object_ref o);
 
   void jank_set_meta(jank_object_ref o, jank_object_ref meta);
+
+  jank_object_ref jank_deref(jank_object_ref o);
 
   jank_object_ref jank_tag_pointer(void *ptr);
 
