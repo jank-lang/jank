@@ -609,4 +609,14 @@ namespace jank::ir::inst
     , expr{ expr }
   {
   }
+
+  cpp_function::cpp_function(identifier const &name,
+                             read::source const &location,
+                             identifier const &value,
+                             analyze::expr::cpp_function_ref const expr)
+    : instruction{ instruction_kind::cpp_function, name, expression_type(expr), location }
+    , value{ value }
+    , expr{ expr }
+  {
+  }
 }

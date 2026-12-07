@@ -25,6 +25,7 @@ namespace jank::analyze
     using cpp_unbox_ref = jtl::ref<struct cpp_unbox>;
     using cpp_new_ref = jtl::ref<struct cpp_new>;
     using cpp_delete_ref = jtl::ref<struct cpp_delete>;
+    using cpp_function_ref = jtl::ref<struct cpp_function>;
   }
 }
 
@@ -84,6 +85,7 @@ namespace jank::ir
     cpp_unbox,
     cpp_new,
     cpp_delete,
+    cpp_function,
   };
 
   struct instruction
@@ -889,5 +891,20 @@ namespace jank::ir
     };
 
     using cpp_delete_ref = jtl::ref<cpp_delete>;
+
+    struct cpp_function : instruction
+    {
+      cpp_function(identifier const &name,
+                   read::source const &location,
+                   identifier const &value,
+                   analyze::expr::cpp_function_ref const expr);
+
+      void print(jtl::string_builder &sb, usize) const override;
+
+      identifier value;
+      analyze::expr::cpp_function_ref expr;
+    };
+
+    using cpp_function_ref = jtl::ref<cpp_function>;
   }
 }

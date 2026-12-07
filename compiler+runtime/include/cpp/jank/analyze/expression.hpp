@@ -85,7 +85,8 @@ namespace jank::analyze
     cpp_unbox,
     cpp_new,
     cpp_delete,
-    cpp_value_max = cpp_delete,
+    cpp_function,
+    cpp_value_max = cpp_function,
   };
 
   constexpr char const *expression_kind_str(expression_kind const kind)
@@ -166,6 +167,8 @@ namespace jank::analyze
         return "cpp_new";
       case expression_kind::cpp_delete:
         return "cpp_delete";
+      case expression_kind::cpp_function:
+        return "cpp_function";
     }
     return "unknown";
   }
