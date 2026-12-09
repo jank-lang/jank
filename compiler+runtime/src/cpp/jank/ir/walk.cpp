@@ -59,7 +59,8 @@ namespace jank::ir
           break;
         }
       }
-      else if(current_inst->kind == ir::instruction_kind::ret)
+      else if(current_inst->kind == ir::instruction_kind::ret
+              || current_inst->kind == ir::instruction_kind::ret_void)
       {
         break;
       }
@@ -353,6 +354,12 @@ namespace jank::ir
     f(instr, s.current_block());
   }
 
+  void walk_typed(ir::inst::ret_void_ref const instr, instruction_walk_function const &f, state &s)
+  {
+    s.next_instruction();
+    f(instr, s.current_block());
+  }
+
   void
   walk_typed(ir::inst::cpp_scope_open_ref const instr, instruction_walk_function const &f, state &s)
   {
@@ -469,6 +476,13 @@ namespace jank::ir
 
   void
   walk_typed(ir::inst::cpp_delete_ref const instr, instruction_walk_function const &f, state &s)
+  {
+    s.next_instruction();
+    f(instr, s.current_block());
+  }
+
+  void
+  walk_typed(ir::inst::cpp_function_ref const instr, instruction_walk_function const &f, state &s)
   {
     s.next_instruction();
     f(instr, s.current_block());
@@ -703,6 +717,10 @@ namespace jank::ir
     f(instr->value);
   }
 
+  void walk_references_typed(ir::inst::ret_void_ref const, reference_walk_function const &)
+  {
+  }
+
   void walk_references_typed(ir::inst::cpp_scope_open_ref const, reference_walk_function const &)
   {
   }
@@ -807,6 +825,10 @@ namespace jank::ir
   void walk_references_typed(ir::inst::cpp_delete_ref const instr, reference_walk_function const &f)
   {
     f(instr->value);
+  }
+
+  void walk_references_typed(ir::inst::cpp_function_ref const, reference_walk_function const &)
+  {
   }
 
   void walk_references(jtl::ref<instruction> const instr, reference_walk_function const &f)

@@ -223,10 +223,12 @@ namespace jank::ir
   }
 
   jtl::immutable_string gen_arity(module &mod,
-                                  analyze::expr::function_ref const fn_expr,
+                                  jtl::immutable_string const &fn_name,
+                                  jtl::immutable_string const &fn_unique_name,
                                   analyze::expr::function_arity const &arity)
   {
-    auto name{ runtime::munge(util::format("{}_{}", fn_expr->unique_name, arity.params.size())) };
+    /* TODO: Mangle name using C++ ABI (current ns, fn name, type). */
+    auto name{ runtime::munge(util::format("{}_{}", fn_unique_name, arity.params.size())) };
 
     {
       /* We can't access `fn` later in this function, since `mod.functions` may have been
@@ -240,10 +242,12 @@ namespace jank::ir
 
     auto const fn_scope{ b.cpp_scope_open() };
 
-    b.locals[runtime::munge(fn_expr->name)]
-      = b.parameter(analyze::expression_position::value,
-                    analyze::cpp_util::untyped_object_ref_type(),
-                    runtime::munge(fn_expr->name));
+    if(!arity.fn_ctx->is_cpp_fn)
+    {
+      b.locals[runtime::munge(fn_name)] = b.parameter(analyze::expression_position::value,
+                                                      analyze::cpp_util::untyped_object_ref_type(),
+                                                      runtime::munge(fn_name));
+    }
     for(auto const &param : arity.params)
     {
       auto const &name{ runtime::munge(param.name->get_name()) };
@@ -326,9 +330,13 @@ namespace jank::ir
       }
     }
 
-    if(arity.body->values.empty())
+    if(!arity.fn_ctx->is_cpp_fn && arity.body->values.empty())
     {
       b.literal(analyze::expression_position::tail, runtime::jank_nil);
+    }
+    else if(arity.fn_ctx->is_cpp_fn && analyze::cppinterop::is_void(arity.return_type))
+    {
+      b.ret_void();
     }
 
     b.cpp_scope_close(fn_scope);
@@ -374,7 +382,7 @@ namespace jank::ir
     auto const flags{ arity_flags(expr->arities) };
     for(auto const &arity : expr->arities)
     {
-      arities[arity.params.size()] = gen_arity(*b.mod, expr, arity);
+      arities[arity.params.size()] = gen_arity(*b.mod, expr->name, expr->unique_name, arity);
     }
 
     auto const captures{ expr->captures() };
@@ -973,6 +981,36 @@ namespace jank::ir
     return b.cpp_delete(gen(expr->value_expr, b).unwrap(), expr);
   }
 
+  jtl::option<identifier> gen(analyze::expr::cpp_function_ref const expr, builder &b)
+  {
+    auto const arity{ gen_arity(*b.mod, expr->name, expr->unique_name, expr->arity) };
+
+    //auto const captures{ expr->captures() };
+    //auto const is_closure{ !captures.empty() };
+    //if(is_closure)
+    //{
+    //  native_unordered_map<jtl::immutable_string, detail::typed_identifier> captured_idents;
+    //  for(auto const &capture : captures)
+    //  {
+    //    auto const &name{ runtime::munge(capture.first->get_name()) };
+    //    analyze::expr::local_reference const local_ref{ analyze::expression_position::value,
+    //                                                    expr->frame,
+    //                                                    expr->needs_box,
+    //                                                    capture.first,
+    //                                                    capture.second };
+    //    captured_idents[name] = { gen(analyze::expr::local_reference_ref{ &local_ref }, b).unwrap(),
+    //                              capture.second->type };
+    //  }
+    //  return b.closure(expr->position,
+    //                   runtime::munge(expr->unique_name + "_ctx"),
+    //                   jtl::move(arities),
+    //                   jtl::move(captured_idents),
+    //                   expr->is_variadic);
+    //}
+
+    return b.cpp_function(arity, expr);
+  }
+
   jtl::option<identifier> gen(analyze::expression_ref const expr, builder &b)
   {
     auto const prev_location(b.location);
@@ -1003,7 +1041,7 @@ namespace jank::ir
 
     for(auto const &arity : fn_expr->arities)
     {
-      gen_arity(mod, fn_expr, arity);
+      gen_arity(mod, fn_expr->name, fn_expr->unique_name, arity);
     }
 
     jtl::immutable_string_view const print_settings{ getenv("JANK_PRINT_IR") ?: "" };

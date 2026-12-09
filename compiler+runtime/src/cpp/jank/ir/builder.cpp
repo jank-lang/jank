@@ -527,6 +527,14 @@ namespace jank::ir
     return name;
   }
 
+  identifier builder::ret_void()
+  {
+    auto name{ next_ident() };
+    current_function()->blocks[block_index].instructions.emplace_back(
+      jtl::make_ref<inst::ret_void>(name, location));
+    return name;
+  }
+
   identifier builder::cpp_scope_open()
   {
     auto name{ next_ident("s") };
@@ -748,6 +756,19 @@ namespace jank::ir
     if(expr->position == analyze::expression_position::tail)
     {
       return ret(name, expression_type(expr));
+    }
+    return name;
+  }
+
+  identifier
+  builder::cpp_function(identifier const &arity, analyze::expr::cpp_function_ref const expr)
+  {
+    auto name{ next_ident() };
+    current_function()->blocks[block_index].instructions.emplace_back(
+      jtl::make_ref<inst::cpp_function>(name, location, arity, expr));
+    if(expr->position == analyze::expression_position::tail)
+    {
+      return ret(name, current_function()->blocks[block_index].instructions.back()->type);
     }
     return name;
   }

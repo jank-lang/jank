@@ -68,6 +68,7 @@ namespace jank::ir
     finally,
     throw_,
     ret,
+    ret_void,
     cpp_scope_open,
     cpp_scope_close,
     cpp_raw,
@@ -644,6 +645,17 @@ namespace jank::ir
 
     using ret_ref = jtl::ref<ret>;
 
+    /* Ret is a terminator. Nothing may follow it, in the same block. */
+    struct ret_void : instruction
+    {
+      ret_void(identifier const &name, read::source const &location);
+
+      bool is_terminator() const override;
+      void print(jtl::string_builder &sb, usize indent) const override;
+    };
+
+    using ret_void_ref = jtl::ref<ret_void>;
+
     struct cpp_scope_open : instruction
     {
       cpp_scope_open(identifier const &name, read::source const &location);
@@ -896,12 +908,12 @@ namespace jank::ir
     {
       cpp_function(identifier const &name,
                    read::source const &location,
-                   identifier const &value,
+                   identifier const &arity,
                    analyze::expr::cpp_function_ref const expr);
 
       void print(jtl::string_builder &sb, usize) const override;
 
-      identifier value;
+      identifier arity;
       analyze::expr::cpp_function_ref expr;
     };
 

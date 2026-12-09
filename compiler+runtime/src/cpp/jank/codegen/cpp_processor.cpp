@@ -518,7 +518,8 @@ namespace jank::codegen
           break;
         }
       }
-      else if(current_inst->kind == ir::instruction_kind::ret)
+      else if(current_inst->kind == ir::instruction_kind::ret
+              || current_inst->kind == ir::instruction_kind::ret_void)
       {
         break;
       }
@@ -819,7 +820,7 @@ namespace jank::codegen
   jtl::option<identifier> gen(ir::inst::capture_ref const inst, builder &b)
   {
     b.next_instruction();
-    auto const &closure_ctx{ munge(b.function->arity->fn_ctx->fn->unique_name + "_ctx") };
+    auto const &closure_ctx{ munge(b.function->arity->fn_ctx->unique_name + "_ctx") };
     util::format_to(b.body_buffer,
                     "auto &&{}({}->{});\n",
                     inst->name,
@@ -834,7 +835,7 @@ namespace jank::codegen
     util::format_to(b.body_buffer,
                     "auto &&{}({});\n",
                     inst->name,
-                    munge(b.function->arity->fn_ctx->fn->name));
+                    munge(b.function->arity->fn_ctx->name));
     return inst->name;
   }
 
@@ -1173,6 +1174,14 @@ namespace jank::codegen
   {
     b.next_instruction();
     util::format_to(b.body_buffer, "return {};\n", inst->value);
+
+    return none;
+  }
+
+  jtl::option<identifier> gen(ir::inst::ret_void_ref const, builder &b)
+  {
+    b.next_instruction();
+    util::format_to(b.body_buffer, "return;\n");
 
     return none;
   }
@@ -1917,6 +1926,20 @@ namespace jank::codegen
     return inst->name;
   }
 
+  jtl::option<identifier> gen(ir::inst::cpp_function_ref const inst, builder &b)
+  {
+    b.next_instruction();
+    util::format_to(b.body_buffer, "auto const {}({});\n", inst->name, inst->arity);
+
+    {
+      builder nested{ b.module, inst->arity };
+      gen(*nested.function, nested);
+      util::format_to(b.deps_buffer, "{}", nested.declaration_str());
+    }
+
+    return inst->name;
+  }
+
   jtl::option<identifier> gen(ir::instruction_ref const inst, builder &b)
   {
     if(util::cli::opts.debug)
@@ -1939,40 +1962,67 @@ namespace jank::codegen
   void gen(ir::function const &fn, builder &b)
   {
     auto const &all_captures{ fn.arity->frame->captures };
-    auto const &munged_fn_name{ munge(fn.arity->fn_ctx->fn->name) };
-    auto const &munged_linkage_name{ munge(fn.arity->fn_ctx->fn->unique_name) };
-    auto const &closure_ctx{ munge(fn.arity->fn_ctx->fn->unique_name + "_ctx") };
+    auto const &munged_fn_name{ munge(fn.arity->fn_ctx->name) };
+    auto const &munged_linkage_name{ munge(fn.arity->fn_ctx->unique_name) };
+    auto const &closure_ctx{ munge(fn.arity->fn_ctx->unique_name + "_ctx") };
 
     bool param_shadows_fn{};
     for(auto const &param : fn.arity->params)
     {
-      param_shadows_fn |= param.name->name == fn.arity->fn_ctx->fn->name;
+      param_shadows_fn |= param.name->name == fn.arity->fn_ctx->name;
     }
 
-    util::format_to(
-      b.body_buffer,
-      "\nextern \"C\" jank::runtime::object_ref {}_{}(jank::runtime::object_ref const {}",
-      munged_linkage_name,
-      fn.arity->params.size(),
-      param_shadows_fn ? "" : munged_fn_name);
+    if(fn.arity->fn_ctx->is_cpp_fn)
+    {
+      util::format_to(b.body_buffer,
+                      "\nextern \"C\" {} {}_{}(",
+                      analyze::cpp_util::get_qualified_type_name(fn.arity->return_type),
+                      munged_linkage_name,
+                      fn.arity->params.size());
+    }
+    else
+    {
+      util::format_to(
+        b.body_buffer,
+        "\nextern \"C\" jank::runtime::object_ref {}_{}(jank::runtime::object_ref const {}",
+        munged_linkage_name,
+        fn.arity->params.size(),
+        param_shadows_fn ? "" : munged_fn_name);
+    }
 
     /* If parameters have type hints, we'll generate the actual param with a hidden name and
      * then introduce a local with the param name, along with whatever conversion is necessary
      * to get it to the right type. */
     native_vector<jtl::immutable_string> param_names;
 
+    bool needs_comma{ !fn.arity->fn_ctx->is_cpp_fn };
     for(auto const &param : fn.arity->params)
     {
-      if(is_untyped_object(param.type))
+      if(needs_comma)
+      {
+        util::format_to(b.body_buffer, ", ");
+      }
+      needs_comma = true;
+
+      if(fn.arity->fn_ctx->is_cpp_fn)
       {
         auto const munged{ munge(param.name->name) };
-        util::format_to(b.body_buffer, ", jank::runtime::object_ref {}", munged);
+        util::format_to(b.body_buffer,
+                        "{} {}",
+                        analyze::cpp_util::get_qualified_type_name(param.type),
+                        munged);
+        param_names.emplace_back(munged);
+      }
+      else if(is_untyped_object(param.type))
+      {
+        auto const munged{ munge(param.name->name) };
+        util::format_to(b.body_buffer, "jank::runtime::object_ref {}", munged);
         param_names.emplace_back(munged);
       }
       else
       {
         auto const munged{ munge(__rt_ctx->unique_string(param.name->name)) };
-        util::format_to(b.body_buffer, ", jank::runtime::object_ref {}", munged);
+        util::format_to(b.body_buffer, "jank::runtime::object_ref {}", munged);
         param_names.emplace_back(munged);
       }
     }
@@ -1992,36 +2042,39 @@ namespace jank::codegen
                       munged_fn_name);
     }
 
-    u8 param_index{};
-    for(auto const &param : fn.arity->params)
+    if(!fn.arity->fn_ctx->is_cpp_fn)
     {
-      /* Raw pointers are unboxed from opaque boxes. */
-      if(analyze::cppinterop::is_pointer_type(param.type))
+      u8 param_index{};
+      for(auto const &param : fn.arity->params)
       {
-        auto const munged{ munge(param.name->name) };
-        auto const type_name{ get_qualified_type_name(
-          analyze::cppinterop::get_canonical_type(param.type)) };
-        util::format_to(
-          b.body_buffer,
-          "auto {}{ "
-          "static_cast<{}>(jank_unbox_with_source_c(\"{}\", {}.erase().raw(), \"{}\")) };\n",
-          munged,
-          type_name,
-          type_name,
-          param_names[param_index],
-          util::escape(param.name->get_meta().to_code_string()));
+        /* Raw pointers are unboxed from opaque boxes. */
+        if(analyze::cppinterop::is_pointer_type(param.type))
+        {
+          auto const munged{ munge(param.name->name) };
+          auto const type_name{ get_qualified_type_name(
+            analyze::cppinterop::get_canonical_type(param.type)) };
+          util::format_to(
+            b.body_buffer,
+            "auto {}{ "
+            "static_cast<{}>(jank_unbox_with_source_c(\"{}\", {}.erase().raw(), \"{}\")) };\n",
+            munged,
+            type_name,
+            type_name,
+            param_names[param_index],
+            util::escape(param.name->get_meta().to_code_string()));
+        }
+        /* Any other non-object_ref uses trait conversion. */
+        else if(!is_untyped_object(param.type))
+        {
+          auto const munged{ munge(param.name->name) };
+          util::format_to(b.body_buffer,
+                          "auto &&{}{ jank::runtime::convert<{}>::from_object({}) };",
+                          munged,
+                          get_qualified_type_name(param.type),
+                          param_names[param_index]);
+        }
+        ++param_index;
       }
-      /* Any other non-object_ref uses trait conversion. */
-      else if(!is_untyped_object(param.type))
-      {
-        auto const munged{ munge(param.name->name) };
-        util::format_to(b.body_buffer,
-                        "auto &&{}{ jank::runtime::convert<{}>::from_object({}) };",
-                        munged,
-                        get_qualified_type_name(param.type),
-                        param_names[param_index]);
-      }
-      ++param_index;
     }
 
     b.block_index = 0;
@@ -2031,7 +2084,7 @@ namespace jank::codegen
       gen(b.function->blocks[b.block_index].instructions[b.instruction_index], b);
     }
 
-    if(fn.arity->body->values.empty())
+    if(!fn.arity->fn_ctx->is_cpp_fn && fn.arity->body->values.empty())
     {
       util::format_to(b.body_buffer, "return { };\n");
     }

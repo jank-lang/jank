@@ -75,6 +75,8 @@ namespace jank::ir
         return f(jtl::static_ref_cast<inst::throw_>(i), std::forward<Args>(args)...);
       case instruction_kind::ret:
         return f(jtl::static_ref_cast<inst::ret>(i), std::forward<Args>(args)...);
+      case instruction_kind::ret_void:
+        return f(jtl::static_ref_cast<inst::ret_void>(i), std::forward<Args>(args)...);
       case instruction_kind::cpp_scope_open:
         return f(jtl::static_ref_cast<inst::cpp_scope_open>(i), std::forward<Args>(args)...);
       case instruction_kind::cpp_scope_close:
@@ -110,6 +112,8 @@ namespace jank::ir
         return f(jtl::static_ref_cast<inst::cpp_new>(i), std::forward<Args>(args)...);
       case instruction_kind::cpp_delete:
         return f(jtl::static_ref_cast<inst::cpp_delete>(i), std::forward<Args>(args)...);
+      case instruction_kind::cpp_function:
+        return f(jtl::static_ref_cast<inst::cpp_function>(i), std::forward<Args>(args)...);
     }
 
     throw std::runtime_error{ "Invalid instruction kind: "

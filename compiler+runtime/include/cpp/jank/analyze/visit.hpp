@@ -37,6 +37,7 @@
 #include <jank/analyze/expr/cpp_unbox.hpp>
 #include <jank/analyze/expr/cpp_new.hpp>
 #include <jank/analyze/expr/cpp_delete.hpp>
+#include <jank/analyze/expr/cpp_function.hpp>
 
 namespace jank::analyze
 {
@@ -118,6 +119,8 @@ namespace jank::analyze
         return f(jtl::static_ref_cast<expr::cpp_new>(e), std::forward<Args>(args)...);
       case expression_kind::cpp_delete:
         return f(jtl::static_ref_cast<expr::cpp_delete>(e), std::forward<Args>(args)...);
+      case expression_kind::cpp_function:
+        return f(jtl::static_ref_cast<expr::cpp_function>(e), std::forward<Args>(args)...);
 
       case expression_kind::uninitialized:
         break;

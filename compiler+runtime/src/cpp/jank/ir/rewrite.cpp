@@ -49,6 +49,8 @@ namespace jank::ir
       case instruction_kind::cpp_raw:
       case instruction_kind::cpp_value:
       case instruction_kind::cpp_literal:
+      case instruction_kind::cpp_function:
+      case instruction_kind::ret_void:
         break;
       case instruction_kind::set_local:
         {

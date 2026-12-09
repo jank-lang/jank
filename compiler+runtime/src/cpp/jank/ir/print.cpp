@@ -490,6 +490,14 @@ namespace jank::ir
                     get_qualified_type_name(type));
   }
 
+  void inst::ret_void::print(jtl::string_builder &sb, usize const) const
+  {
+    util::format_to(sb,
+                    "{:name {} :op :ret-void :type \"{}\"}",
+                    name,
+                    get_qualified_type_name(type));
+  }
+
   void inst::cpp_scope_open::print(jtl::string_builder &sb, usize const) const
   {
     util::format_to(sb,
@@ -698,6 +706,15 @@ namespace jank::ir
                     R"({:name {} :op :cpp/delete :value {} :type "{}"})",
                     name,
                     value,
+                    get_qualified_type_name(type));
+  }
+
+  void inst::cpp_function::print(jtl::string_builder &sb, usize const) const
+  {
+    util::format_to(sb,
+                    R"({:name {} :op :cpp/function :arity {} :type "{}"})",
+                    name,
+                    arity,
                     get_qualified_type_name(type));
   }
 

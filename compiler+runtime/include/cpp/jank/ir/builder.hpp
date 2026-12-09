@@ -28,6 +28,7 @@ namespace jank::analyze::expr
   using cpp_unbox_ref = jtl::ref<struct cpp_unbox>;
   using cpp_new_ref = jtl::ref<struct cpp_new>;
   using cpp_delete_ref = jtl::ref<struct cpp_delete>;
+  using cpp_function_ref = jtl::ref<struct cpp_function>;
 }
 
 namespace jank::ir
@@ -132,6 +133,7 @@ namespace jank::ir
     identifier throw_();
     identifier throw_(identifier const &value, jtl::ptr<void> const type);
     identifier ret(identifier const &value, jtl::ptr<void> const type);
+    identifier ret_void();
 
     identifier cpp_scope_open();
     identifier cpp_scope_close(identifier const &scope);
@@ -159,6 +161,7 @@ namespace jank::ir
                          analyze::expr::cpp_unbox_ref const expr);
     identifier cpp_new(native_vector<identifier> &&args, analyze::expr::cpp_new_ref const expr);
     identifier cpp_delete(identifier const &value, analyze::expr::cpp_delete_ref const expr);
+    identifier cpp_function(identifier const &arity, analyze::expr::cpp_function_ref const expr);
     identifier source_location(read::source const &location);
 
     jtl::ref<module> mod;

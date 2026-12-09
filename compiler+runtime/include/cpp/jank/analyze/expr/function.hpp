@@ -28,6 +28,7 @@ namespace jank::analyze::expr
     /* Is there any named recrusion within this function (tail or otherwise)?
      * This counts any named recursion reference, not just calls. */
     bool is_named_recursive{};
+    bool is_cpp_fn{};
     /* TODO: is_pure */
   };
 
@@ -43,6 +44,7 @@ namespace jank::analyze::expr
   {
     runtime::object_ref to_runtime_data() const;
 
+    jtl::ptr<void> return_type;
     native_vector<parameter> params;
     do_ref body;
     local_frame_ptr frame;

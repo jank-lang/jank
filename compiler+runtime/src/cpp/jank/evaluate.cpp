@@ -181,6 +181,7 @@ namespace jank::evaluate
                                                  expr->frame->parent) };
     auto const fn_ctx{ jtl::make_ref<expr::function_context>() };
     expr::function_arity arity{
+      cpp_util::untyped_object_ref_type(),
       {},
       jtl::make_ref<expr::do_>(expression_position::tail, frame, true, jank_nil),
       frame,

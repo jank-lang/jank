@@ -59,6 +59,7 @@ namespace jank::ir
       switch(curr_inst->kind)
       {
         case instruction_kind::ret:
+        case instruction_kind::ret_void:
         case instruction_kind::throw_:
           break;
         case instruction_kind::jump:
@@ -228,6 +229,7 @@ namespace jank::ir
             }
             break;
           case instruction_kind::ret:
+          case instruction_kind::ret_void:
           case instruction_kind::throw_:
             break;
         }
