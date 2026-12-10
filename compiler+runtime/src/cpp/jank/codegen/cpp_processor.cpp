@@ -1975,10 +1975,9 @@ namespace jank::codegen
     if(fn.arity->fn_ctx->is_cpp_fn)
     {
       util::format_to(b.body_buffer,
-                      "\nextern \"C\" {} {}_{}(",
+                      "\n{} {}(",
                       analyze::cpp_util::get_qualified_type_name(fn.arity->return_type),
-                      munged_linkage_name,
-                      fn.arity->params.size());
+                      munged_fn_name);
     }
     else
     {
