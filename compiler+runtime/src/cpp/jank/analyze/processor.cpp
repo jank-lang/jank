@@ -264,128 +264,132 @@ namespace jank::analyze
     std::vector<cppinterop::clang_decl> fns;
 
     auto const is_ctor{ val->val_kind == expr::cpp_value::value_kind::constructor };
-    auto const non_ref_val_type{ cppinterop::get_non_reference_type(val->type) };
-    if(is_ctor && cppinterop::is_array_type(non_ref_val_type))
+    if(is_ctor && val->type)
     {
-      if(cppinterop::is_void(val->type))
+      auto const non_ref_val_type{ cppinterop::get_non_reference_type(val->type) };
+      if(cppinterop::is_array_type(non_ref_val_type))
       {
-        return error::analyze_invalid_cpp_constructor_call(
-                 "A `void` instance cannot be constructed.",
-                 object_source(val->form),
-                 latest_expansion(macro_expansions))
-          ->add_usage(object_source(form));
-      }
+        auto const is_sized_array_type{ cppinterop::is_sized_array_type(non_ref_val_type) };
+        if(is_sized_array_type)
+        {
+          auto const array_size{ cppinterop::get_array_size(non_ref_val_type) };
+          if(arg_types.size() > array_size)
+          {
+            return error::analyze_invalid_cpp_constructor_call(
+                     util::format("The array type `{}` can only be constructed with up to {} "
+                                  "arguments, but {} arguments were specified.",
+                                  cpp_util::get_qualified_type_name(val->type),
+                                  array_size,
+                                  arg_types.size()),
+                     object_source(val->form),
+                     latest_expansion(macro_expansions))
+              ->add_usage(object_source(form));
+          }
+        }
+        /* If we don't have a sized array type specified, we deduce the size based on the number
+         * of elements provided. */
+        else
+        {
+          val->type
+            = cppinterop::get_array_type(cppinterop::get_array_element_type(non_ref_val_type),
+                                         arg_types.size());
+        }
 
-      if(cppinterop::is_sized_array_type(non_ref_val_type))
+        auto const element_type{ cppinterop::get_array_element_type(non_ref_val_type) };
+        for(usize arg_idx{}; arg_idx < arg_types.size(); ++arg_idx)
+        {
+          if(!cpp_util::is_constructible(element_type, arg_types[arg_idx]))
+          {
+            if(!(cpp_util::is_trait_convertible(element_type)
+                 && cpp_util::is_any_object(arg_types[arg_idx]))
+               && !cpp_util::is_pointer_to_void_conversion(arg_types[arg_idx], element_type))
+            {
+              return error::analyze_invalid_cpp_constructor_call(
+                       util::format(
+                         "The type `{}` cannot be constructed from a value of type `{}`.",
+                         cpp_util::get_qualified_type_name(element_type),
+                         cpp_util::get_qualified_type_name(arg_types[arg_idx])),
+                       object_source(arg_exprs[arg_idx]->form),
+                       latest_expansion(macro_expansions))
+                ->add_usage(read::parse::reparse_nth(form, arg_idx + 1));
+            }
+
+            auto const conversion_res{ apply_implicit_conversion(arg_exprs[arg_idx],
+                                                                 arg_types[arg_idx],
+                                                                 element_type,
+                                                                 macro_expansions) };
+            if(conversion_res.is_err())
+            {
+              return conversion_res.expect_err()->add_usage(
+                read::parse::reparse_nth(form, arg_idx + 1));
+            }
+            arg_exprs[arg_idx] = conversion_res.expect_ok();
+          }
+        }
+
+        return jtl::make_ref<expr::cpp_constructor_call>(position,
+                                                         current_frame,
+                                                         needs_box,
+                                                         form,
+                                                         val->type,
+                                                         nullptr,
+                                                         false,
+                                                         jtl::move(arg_exprs));
+      }
+      else if(cpp_util::is_primitive(cppinterop::get_non_reference_type(val->type)))
       {
-        auto const array_size{ cppinterop::get_array_size(non_ref_val_type) };
-        if(arg_types.size() > array_size)
+        if(arg_types.size() > 1)
         {
           return error::analyze_invalid_cpp_constructor_call(
-                   util::format("The array type `{}` can only be constructed with up to {} "
-                                "arguments, but {} arguments were specified.",
-                                cpp_util::get_qualified_type_name(val->type),
-                                array_size,
-                                arg_types.size()),
+                   util::format("The type `{}` can only be constructed with one argument.",
+                                cpp_util::get_qualified_type_name(val->type)),
                    object_source(val->form),
                    latest_expansion(macro_expansions))
             ->add_usage(object_source(form));
         }
-      }
 
-      auto const element_type{ cppinterop::get_array_element_type(non_ref_val_type) };
-      for(usize arg_idx{}; arg_idx < arg_types.size(); ++arg_idx)
-      {
-        if(!cpp_util::is_constructible(element_type, arg_types[arg_idx]))
+        if(cppinterop::is_void(val->type))
         {
-          if(!(cpp_util::is_trait_convertible(element_type)
-               && cpp_util::is_any_object(arg_types[arg_idx]))
-             && !cpp_util::is_pointer_to_void_conversion(arg_types[arg_idx], element_type))
+          return error::analyze_invalid_cpp_constructor_call(
+                   "A `void` instance cannot be constructed.",
+                   object_source(val->form),
+                   latest_expansion(macro_expansions))
+            ->add_usage(object_source(form));
+        }
+
+        if(arg_types.size() == 1 && !cpp_util::is_constructible(val->type, arg_types[0]))
+        {
+          if(!(cpp_util::is_trait_convertible(val->type) && cpp_util::is_any_object(arg_types[0]))
+             && !cpp_util::is_pointer_to_void_conversion(arg_types[0], val->type))
           {
             return error::analyze_invalid_cpp_constructor_call(
                      util::format("The type `{}` cannot be constructed from a value of type `{}`.",
-                                  cpp_util::get_qualified_type_name(element_type),
-                                  cpp_util::get_qualified_type_name(arg_types[arg_idx])),
-                     object_source(arg_exprs[arg_idx]->form),
+                                  cpp_util::get_qualified_type_name(val->type),
+                                  cpp_util::get_qualified_type_name(arg_types[0])),
+                     object_source(val->form),
                      latest_expansion(macro_expansions))
-              ->add_usage(read::parse::reparse_nth(form, arg_idx + 1));
+              ->add_usage(object_source(form));
           }
 
-          auto const conversion_res{ apply_implicit_conversion(arg_exprs[arg_idx],
-                                                               arg_types[arg_idx],
-                                                               element_type,
-                                                               macro_expansions) };
+          auto const conversion_res{
+            apply_implicit_conversion(arg_exprs[0], arg_types[0], val->type, macro_expansions)
+          };
           if(conversion_res.is_err())
           {
-            return conversion_res.expect_err()->add_usage(
-              read::parse::reparse_nth(form, arg_idx + 1));
+            return conversion_res.expect_err()->add_usage(object_source(form));
           }
-          arg_exprs[arg_idx] = conversion_res.expect_ok();
-        }
-      }
-
-      return jtl::make_ref<expr::cpp_constructor_call>(position,
-                                                       current_frame,
-                                                       needs_box,
-                                                       form,
-                                                       val->type,
-                                                       nullptr,
-                                                       false,
-                                                       jtl::move(arg_exprs));
-    }
-    else if(is_ctor && cpp_util::is_primitive(cppinterop::get_non_reference_type(val->type)))
-    {
-      if(arg_types.size() > 1)
-      {
-        return error::analyze_invalid_cpp_constructor_call(
-                 util::format("The type `{}` can only be constructed with one argument.",
-                              cpp_util::get_qualified_type_name(val->type)),
-                 object_source(val->form),
-                 latest_expansion(macro_expansions))
-          ->add_usage(object_source(form));
-      }
-
-      if(cppinterop::is_void(val->type))
-      {
-        return error::analyze_invalid_cpp_constructor_call(
-                 "A `void` instance cannot be constructed.",
-                 object_source(val->form),
-                 latest_expansion(macro_expansions))
-          ->add_usage(object_source(form));
-      }
-
-      if(arg_types.size() == 1 && !cpp_util::is_constructible(val->type, arg_types[0]))
-      {
-        if(!(cpp_util::is_trait_convertible(val->type) && cpp_util::is_any_object(arg_types[0]))
-           && !cpp_util::is_pointer_to_void_conversion(arg_types[0], val->type))
-        {
-          return error::analyze_invalid_cpp_constructor_call(
-                   util::format("The type `{}` cannot be constructed from a value of type `{}`.",
-                                cpp_util::get_qualified_type_name(val->type),
-                                cpp_util::get_qualified_type_name(arg_types[0])),
-                   object_source(val->form),
-                   latest_expansion(macro_expansions))
-            ->add_usage(object_source(form));
+          arg_exprs[0] = conversion_res.expect_ok();
         }
 
-        auto const conversion_res{
-          apply_implicit_conversion(arg_exprs[0], arg_types[0], val->type, macro_expansions)
-        };
-        if(conversion_res.is_err())
-        {
-          return conversion_res.expect_err()->add_usage(object_source(form));
-        }
-        arg_exprs[0] = conversion_res.expect_ok();
+        return jtl::make_ref<expr::cpp_constructor_call>(position,
+                                                         current_frame,
+                                                         needs_box,
+                                                         form,
+                                                         val->type,
+                                                         nullptr,
+                                                         false,
+                                                         jtl::move(arg_exprs));
       }
-
-      return jtl::make_ref<expr::cpp_constructor_call>(position,
-                                                       current_frame,
-                                                       needs_box,
-                                                       form,
-                                                       val->type,
-                                                       nullptr,
-                                                       false,
-                                                       jtl::move(arg_exprs));
     }
 
     /* We may set this later, if the operator we choose ends up being a member function. */

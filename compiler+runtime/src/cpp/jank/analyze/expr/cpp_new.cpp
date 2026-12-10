@@ -39,7 +39,7 @@ namespace jank::analyze::expr
   {
     if(cppinterop::is_array_type(type))
     {
-      return type;
+      return cppinterop::get_pointer_type(cppinterop::get_array_element_type(type));
     }
     return cppinterop::get_pointer_type(type);
   }
