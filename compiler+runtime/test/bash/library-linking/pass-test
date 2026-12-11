@@ -26,15 +26,12 @@
 (def dynamic-lib (case os
                    :linux "libfoo.so"
                    :macos "libfoo.dylib"
-                   :windows "libfoo.dll"))
-(def static-lib (case os
-                   :linux "libfoo.a"
-                   :macos "libfoo.a"
-                   :windows "libfoo.lib"))
-(def missing-lib (case os
-                   :linux "libmissing.a"
-                   :macos "libmissing.a"
-                   :windows "libmissing.lib"))
+                   :windows "foo.dll"))
+(def static-lib "libfoo.a")
+(def missing-lib "libmissing.a")
+
+(when (= os :windows)
+  (def mingw-import-lib "libfoo.dll.a"))
 
 (defn jank [link-dir lib]
   (let [command (str "jank "
@@ -63,7 +60,13 @@
   (fs/create-dirs static-dir)
   (fs/copy (format "%s/%s" both-dir static-lib) (format "%s/%s" static-dir static-lib))
   (fs/create-dirs dynamic-dir)
-  (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" dynamic-dir dynamic-lib)))
+  (fs/copy (format "%s/%s" both-dir dynamic-lib) (format "%s/%s" dynamic-dir dynamic-lib))
+  
+  (when (= os :windows)
+    ; linking to import libraries are not tested yet
+    ; the purpose of this creation is to show that the presence of import libraries does not fail other linkage 
+    (proc/sh (format "clang++ -fPIC -shared src/dynamic.cpp -o %s/%s -Wl,--out-implib,%s/%s" both-dir dynamic-lib both-dir mingw-import-lib))
+    (fs/copy (format "%s/%s" both-dir mingw-import-lib) (format "%s/%s" static-dir mingw-import-lib))))
 
 (use-fixtures :once
               (fn [f]
@@ -145,8 +148,7 @@
     (is-failure? both-dir "missing")))
 
 (defn -main []
-  (when (and (empty? (System/getenv "JANK_SKIP_AOT_CHECK"))
-             (not (fs/windows?)))
+  (when (empty? (System/getenv "JANK_SKIP_AOT_CHECK"))
     (System/exit
      (if (t/successful? (t/run-tests this-nsym))
        0
