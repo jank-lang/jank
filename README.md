@@ -11,19 +11,20 @@
   <a href="https://codecov.io/gh/jank-lang/jank" target="_blank"><img src="https://img.shields.io/codecov/c/github/jank-lang/jank?style=flat&logo=codecov&logoColor=fd893f&colorA=363636&colorB=363636" /></a>
 </div>
 
-# What is jank?
+# What is ClojureNative (formerly jank)?
 
-Most simply, jank is a [Clojure](https://clojure.org/) dialect on LLVM with C++ interop.
-Less simply, jank is a general-purpose programming language which embraces the interactive,
-functional, value-oriented nature of Clojure and the desire for the native
-runtime and performance of C++. jank aims to be strongly compatible with
-Clojure. While Clojure's default host is the JVM and its interop is with Java,
-jank's host is LLVM and its interop is with C++.
+Most simply, ClojureNative is the native  [Clojure](https://clojure.org/)
+dialect on LLVM with C++ interop. Less simply, ClojureNative is a general-purpose
+programming language which embraces the interactive, functional, value-oriented
+nature of Clojure and the desire for the native runtime and performance of C++.
+ClojureNative aims to be strongly compatible with Clojure. While Clojure's default host
+is the JVM and its interop is with Java, ClojureNative's host is LLVM and its interop is
+with C++.
 
-**jank is currently in alpha! Look [here](https://book.jank-lang.org/) for details.**
+**ClojureNative is currently in alpha! Look [here](https://book.jank-lang.org/) for details.**
 
 ## Docs
-Read the [jank book](https://book.jank-lang.org).
+Read the [ClojureNative book](https://book.jank-lang.org).
 
 ## Appetizer
 ```clojure
